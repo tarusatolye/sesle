@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -66,6 +67,8 @@ namespace Sesle
         private Button _filterBtn;
         private Button _refreshBtn;
         private Border _filterOverlay;
+        private Popup _filterPopup;
+        private DateTime _filterPopupClosedUtc = DateTime.MinValue;
 
         private StackPanel _masterSection;
         private StackPanel _devicesSection;
@@ -114,7 +117,7 @@ namespace Sesle
                     return;
                 }
                 _lastDeactivatedUtc = DateTime.UtcNow;
-                if (_filterOverlay != null) _filterOverlay.Visibility = Visibility.Collapsed;
+                if (_filterPopup != null && _filterPopup.IsOpen) _filterPopup.IsOpen = false;
                 if (IsVisible && !_isClosingForExit && _settings.AutoHideFlyout) Hide();
             };
             PreviewKeyDown += delegate(object s, KeyEventArgs e)
@@ -692,7 +695,15 @@ namespace Sesle
             _filterBtn.ToolTip = Strings.Get("FilterTooltip");
             _filterBtn.Click += delegate
             {
-                _filterOverlay.Visibility = _filterOverlay.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+                if (_filterPopup == null) return;
+                if (_filterPopup.IsOpen)
+                {
+                    _filterPopup.IsOpen = false;
+                    return;
+                }
+                if ((DateTime.UtcNow - _filterPopupClosedUtc).TotalMilliseconds < 220) return;
+                _filterPopup.PlacementTarget = _filterBtn;
+                _filterPopup.IsOpen = true;
             };
 
             _refreshBtn = MakeHeaderBtn("M13,8 A5,5 0 1 1 11.5,4.5 M11.8,2.2 L12,5 L9.2,4.8");
@@ -1005,8 +1016,27 @@ namespace Sesle
             stack.Children.Add(_eqSection);
 
             _filterOverlay = BuildFilterOverlay();
+            _filterOverlay.Resources = Resources;
+            if (_filterPopup != null) _filterPopup.IsOpen = false;
+            _filterPopup = new Popup
+            {
+                AllowsTransparency = true,
+                StaysOpen = false,
+                Focusable = false,
+                PlacementTarget = _filterBtn,
+                Placement = PlacementMode.Custom,
+                Child = _filterOverlay,
+                CustomPopupPlacementCallback = delegate(Size popupSize, Size targetSize, Point offset)
+                {
+                    double x = targetSize.Width - popupSize.Width + 6;
+                    double y = targetSize.Height - 2;
+                    return new CustomPopupPlacement[] { new CustomPopupPlacement(new Point(x, y), PopupPrimaryAxis.Horizontal) };
+                }
+            };
+            _filterPopup.Closed += delegate { _filterPopupClosedUtc = DateTime.UtcNow; };
+
             overlayWrap.Children.Add(stack);
-            overlayWrap.Children.Add(_filterOverlay);
+            overlayWrap.Children.Add(_filterPopup);
 
             _cardBorder.Child = overlayWrap;
             root.Children.Add(_cardBorder);
@@ -1041,15 +1071,13 @@ namespace Sesle
         {
             Border panel = new Border
             {
-                Visibility = Visibility.Collapsed,
                 Background = new SolidColorBrush(_pal.CardBg),
                 BorderBrush = new SolidColorBrush(_pal.WindowBorder),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(12, 10, 12, 10),
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 40, 12, 0),
+                MinWidth = 172,
+                Margin = new Thickness(6),
                 Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 3, Opacity = 0.35, Color = Colors.Black }
             };
             StackPanel sp = new StackPanel();
