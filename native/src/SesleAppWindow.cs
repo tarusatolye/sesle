@@ -16,6 +16,7 @@ namespace Sesle
     {
         Mixer,
         Presets,
+        AppRules,
         Equalizer,
         Hotkeys,
         General,
@@ -69,8 +70,9 @@ namespace Sesle
         {
             { SesleTab.Mixer, "M2,6 L5,6 L9,3 L9,13 L5,10 L2,10 Z M11.5,5.5 A3.5,3.5 0 0 1 11.5,10.5 M13.5,3.5 A6,6 0 0 1 13.5,12.5" },
             { SesleTab.Presets, "M2.5,4 A1.5,1.5 0 1 0 5.5,4 A1.5,1.5 0 1 0 2.5,4 M7,4 L14,4 M2.5,8 A1.5,1.5 0 1 0 5.5,8 A1.5,1.5 0 1 0 2.5,8 M7,8 L14,8 M2.5,12 A1.5,1.5 0 1 0 5.5,12 A1.5,1.5 0 1 0 2.5,12 M7,12 L14,12" },
+            { SesleTab.AppRules, "M2,2.5 L14,2.5 L14,13.5 L2,13.5 Z M2,5.8 L14,5.8 M5,9.5 L7.2,11.5 L11.2,7.8" },
             { SesleTab.Equalizer, "M3,3 L3,13 M8,3 L8,13 M13,3 L13,13 M1.5,7 L4.5,7 M6.5,10 L9.5,10 M11.5,5 L14.5,5" },
-            { SesleTab.Hotkeys, "M2,4 L14,4 L14,12 L2,12 Z M4.5,6.8 L6.5,6.8 M8,6.8 L10,6.8 M11.2,6.8 L11.8,6.8 M5,9.5 L11,9.5" },
+            { SesleTab.Hotkeys, "M1.5,4 L14.5,4 L14.5,12.5 L1.5,12.5 Z M4,6.5 L5.2,6.5 M7.2,6.5 L8.4,6.5 M10.4,6.5 L11.6,6.5 M4.5,9.8 L11.5,9.8" },
             { SesleTab.General, "M2,4.5 L14,4.5 M2,8.5 L14,8.5 M2,12.5 L14,12.5 M5,3 L5,6 M11,7 L11,10 M7,11 L7,14" },
             { SesleTab.About, "M8,2 A6,6 0 1 0 8.01,2 Z M8,7 L8,11.5 M8,4.6 L8,5.4" }
         };
@@ -315,8 +317,9 @@ namespace Sesle
             StackPanel navStack = new StackPanel();
             AddNavItem(navStack, SesleTab.Mixer, Strings.Get("TabMixer"));
             AddNavItem(navStack, SesleTab.Presets, Strings.Get("TabPresets"));
-            AddNavItem(navStack, SesleTab.Equalizer, Strings.Get("TabEq"));
             navStack.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(_pal.Divider), Margin = new Thickness(6, 8, 6, 8) });
+            AddNavItem(navStack, SesleTab.AppRules, Strings.Get("TabAppRules"));
+            AddNavItem(navStack, SesleTab.Equalizer, Strings.Get("TabEq"));
             AddNavItem(navStack, SesleTab.Hotkeys, Strings.Get("TabHotkeys"));
             navStack.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(_pal.Divider), Margin = new Thickness(6, 8, 6, 8) });
             AddNavItem(navStack, SesleTab.General, Strings.Get("TabGeneral"));
@@ -467,6 +470,7 @@ namespace Sesle
             {
                 case SesleTab.Mixer: RenderMixerTab(); break;
                 case SesleTab.Presets: RenderPresetsTab(); break;
+                case SesleTab.AppRules: RenderAppRulesTab(); break;
                 case SesleTab.Equalizer: RenderEqTab(); break;
                 case SesleTab.Hotkeys: RenderHotkeysTab(); break;
                 case SesleTab.General: RenderGeneralTab(); break;
@@ -1247,6 +1251,324 @@ namespace Sesle
             return MakeCard(sp);
         }
 
+        private void RenderAppRulesTab()
+        {
+            if (_draft.AppRules == null) _draft.AppRules = new List<AudioAppRuleItem>();
+            string sub = _draft.AppRules.Count == 0
+                ? Strings.Get("NoAppRulesYet")
+                : string.Format(Strings.Get("AppRulesCount"), _draft.AppRules.Count);
+            _contentStack.Children.Add(MakeTabHeader(Strings.Get("TabAppRules"), sub));
+
+            Grid topBar = new Grid { Margin = new Thickness(0, 0, 0, 12), Height = 34 };
+            topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            Button addBtn = new Button
+            {
+                Content = Strings.Get("AddRule"),
+                Style = (Style)FindResource("PrimaryBlueButton"),
+                Height = 34,
+                VerticalAlignment = VerticalAlignment.Center,
+                MinWidth = 136
+            };
+            addBtn.Click += delegate
+            {
+                _draft.AppRules.Add(new AudioAppRuleItem
+                {
+                    Enabled = true,
+                    ProcessName = "spotify.exe",
+                    ApplyEq = true,
+                    EqProfileId = "bass",
+                    CustomBands = new int[10],
+                    ApplyVolume = false,
+                    Volume = 70
+                });
+                Commit();
+                RenderActiveTab();
+            };
+            Grid.SetColumn(addBtn, 1);
+            topBar.Children.Add(addBtn);
+            _contentStack.Children.Add(topBar);
+
+            if (_draft.AppRules.Count == 0)
+            {
+                Border emptyBox = MakeHotkeySectionCard();
+                emptyBox.Child = new TextBlock
+                {
+                    Text = Strings.Get("EmptyAppRulesHint"),
+                    Foreground = new SolidColorBrush(_pal.TextMuted),
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap
+                };
+                _contentStack.Children.Add(emptyBox);
+                return;
+            }
+
+            foreach (AudioAppRuleItem rule in _draft.AppRules)
+            {
+                _contentStack.Children.Add(BuildAppRuleCard(rule));
+            }
+        }
+
+        private Border BuildAppRuleCard(AudioAppRuleItem rule)
+        {
+            if (rule.CustomBands == null || rule.CustomBands.Length != 10) rule.CustomBands = new int[10];
+            Border card = MakeHotkeySectionCard();
+            StackPanel sp = new StackPanel();
+
+            Grid headerRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            CheckBox enToggle = new CheckBox { Style = (Style)FindResource("Win11ToggleSwitch"), IsChecked = rule.Enabled, VerticalAlignment = VerticalAlignment.Center };
+            enToggle.Click += delegate { rule.Enabled = enToggle.IsChecked == true; Commit(); };
+            Grid.SetColumn(enToggle, 0);
+            headerRow.Children.Add(enToggle);
+
+            TextBox procBox = new TextBox
+            {
+                Style = (Style)FindResource("DarkTextBox"),
+                Text = rule.ProcessName ?? "",
+                FontFamily = TarusPalette.MonoFont,
+                Height = 32,
+                ToolTip = Strings.Get("ProcessNameLabel")
+            };
+            procBox.TextChanged += delegate { rule.ProcessName = (procBox.Text ?? "").Trim(); Commit(); };
+            Grid.SetColumn(procBox, 2);
+            headerRow.Children.Add(procBox);
+
+            Button pickBtn = new Button { Content = Strings.Get("PickRunningApp"), Style = (Style)FindResource("PillChoiceButton"), Height = 32 };
+            pickBtn.Click += delegate
+            {
+                ContextMenu cm = new ContextMenu();
+                HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                try
+                {
+                    foreach (Process p in Process.GetProcesses())
+                    {
+                        try
+                        {
+                            if (p.MainWindowHandle != IntPtr.Zero && !string.IsNullOrEmpty(p.ProcessName) && seen.Add(p.ProcessName))
+                            {
+                                string exeName = p.ProcessName + ".exe";
+                                MenuItem mi = new MenuItem { Header = exeName };
+                                mi.Click += delegate { procBox.Text = exeName; };
+                                cm.Items.Add(mi);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+                if (cm.Items.Count > 0)
+                {
+                    cm.PlacementTarget = pickBtn;
+                    cm.IsOpen = true;
+                }
+            };
+            Grid.SetColumn(pickBtn, 4);
+            headerRow.Children.Add(pickBtn);
+
+            Button del = CreateVectorHeaderButton("M3.5,3.5 L12.5,12.5 M12.5,3.5 L3.5,12.5");
+            del.Width = 28;
+            del.Height = 28;
+            del.Click += delegate
+            {
+                _draft.AppRules.Remove(rule);
+                Commit();
+                RenderActiveTab();
+            };
+            Grid.SetColumn(del, 6);
+            headerRow.Children.Add(del);
+            sp.Children.Add(headerRow);
+
+            // Equalizer profile / custom 10-band selector
+            Grid eqRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            eqRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            eqRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+            eqRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            CheckBox eqCb = new CheckBox
+            {
+                Content = Strings.Get("AppRuleEqLabel"),
+                Style = (Style)FindResource("ModernCheckBox"),
+                IsChecked = rule.ApplyEq,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(eqCb, 0);
+            eqRow.Children.Add(eqCb);
+
+            ComboBox eqCombo = new ComboBox
+            {
+                Style = (Style)FindResource("DarkComboBox"),
+                Height = 32,
+                IsEnabled = rule.ApplyEq
+            };
+            List<string> eqIds = new List<string>();
+            if (_draft.EqProfiles != null)
+            {
+                foreach (EqProfile ep in _draft.EqProfiles)
+                {
+                    eqCombo.Items.Add(ep.Name);
+                    eqIds.Add(ep.Id);
+                }
+            }
+            eqCombo.Items.Add(Strings.Get("AppRuleCustomEqOption"));
+            eqIds.Add("rule_custom");
+
+            int selEq = eqIds.FindIndex(x => string.Equals(x, rule.EqProfileId, StringComparison.OrdinalIgnoreCase));
+            eqCombo.SelectedIndex = selEq >= 0 ? selEq : 0;
+
+            StackPanel customEqWrap = new StackPanel
+            {
+                Visibility = (rule.ApplyEq && string.Equals(rule.EqProfileId, "rule_custom", StringComparison.OrdinalIgnoreCase))
+                    ? Visibility.Visible
+                    : Visibility.Collapsed,
+                Margin = new Thickness(0, 4, 0, 10)
+            };
+
+            Grid bandCols = new Grid();
+            for (int i = 0; i < 10; i++)
+            {
+                bandCols.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                int bIdx = i;
+                StackPanel col = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+
+                TextBlock dbTxt = new TextBlock
+                {
+                    Text = (rule.CustomBands[bIdx] > 0 ? "+" : "") + rule.CustomBands[bIdx],
+                    Foreground = new SolidColorBrush(_pal.LinkBlue),
+                    FontFamily = TarusPalette.MonoFont,
+                    FontSize = 10,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+                col.Children.Add(dbTxt);
+
+                Slider bs = new Slider
+                {
+                    Orientation = Orientation.Vertical,
+                    Minimum = -12,
+                    Maximum = 12,
+                    Height = 96,
+                    Value = rule.CustomBands[bIdx],
+                    TickFrequency = 1,
+                    IsSnapToTickEnabled = true,
+                    Style = (Style)FindResource("BlueSliderStyle"),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 4, 0, 4)
+                };
+                bs.ValueChanged += delegate(object s, RoutedPropertyChangedEventArgs<double> e)
+                {
+                    int v = (int)Math.Round(e.NewValue);
+                    rule.CustomBands[bIdx] = v;
+                    dbTxt.Text = (v > 0 ? "+" : "") + v;
+                    Commit();
+                };
+                col.Children.Add(bs);
+
+                col.Children.Add(new TextBlock
+                {
+                    Text = EqFreqLabels[bIdx],
+                    Foreground = new SolidColorBrush(_pal.TextMuted),
+                    FontFamily = TarusPalette.MonoFont,
+                    FontSize = 9.5,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                });
+                Grid.SetColumn(col, bIdx);
+                bandCols.Children.Add(col);
+            }
+            customEqWrap.Children.Add(bandCols);
+
+            eqCb.Click += delegate
+            {
+                rule.ApplyEq = eqCb.IsChecked == true;
+                eqCombo.IsEnabled = rule.ApplyEq;
+                customEqWrap.Visibility = (rule.ApplyEq && string.Equals(rule.EqProfileId, "rule_custom", StringComparison.OrdinalIgnoreCase))
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+                Commit();
+            };
+            eqCombo.SelectionChanged += delegate
+            {
+                int idx = eqCombo.SelectedIndex;
+                if (idx >= 0 && idx < eqIds.Count)
+                {
+                    rule.EqProfileId = eqIds[idx];
+                    customEqWrap.Visibility = (rule.ApplyEq && string.Equals(rule.EqProfileId, "rule_custom", StringComparison.OrdinalIgnoreCase))
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
+                    Commit();
+                }
+            };
+            Grid.SetColumn(eqCombo, 2);
+            eqRow.Children.Add(eqCombo);
+            sp.Children.Add(eqRow);
+            sp.Children.Add(customEqWrap);
+
+            // Optional target master volume slider
+            StackPanel volSp = new StackPanel();
+            Grid volHead = new Grid();
+            volHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            volHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            CheckBox volCb = new CheckBox
+            {
+                Content = Strings.Get("AppRuleVolumeLabel"),
+                Style = (Style)FindResource("ModernCheckBox"),
+                IsChecked = rule.ApplyVolume
+            };
+            Grid.SetColumn(volCb, 0);
+            volHead.Children.Add(volCb);
+
+            TextBlock volVal = new TextBlock
+            {
+                Text = rule.ApplyVolume ? (rule.Volume + "%") : Strings.Get("LeaveUnchanged"),
+                Foreground = new SolidColorBrush(rule.ApplyVolume ? _pal.TextPrimary : _pal.TextMuted),
+                FontFamily = rule.ApplyVolume ? TarusPalette.MonoFont : TarusPalette.UiFont,
+                FontSize = 11.8,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(volVal, 1);
+            volHead.Children.Add(volVal);
+            volSp.Children.Add(volHead);
+
+            Slider volSlider = new Slider
+            {
+                Minimum = 0,
+                Maximum = 100,
+                Value = rule.Volume,
+                IsEnabled = rule.ApplyVolume,
+                Style = (Style)FindResource("BlueSliderStyle"),
+                Margin = new Thickness(0, 3, 0, 0)
+            };
+            volCb.Click += delegate
+            {
+                rule.ApplyVolume = volCb.IsChecked == true;
+                volSlider.IsEnabled = rule.ApplyVolume;
+                volVal.Text = rule.ApplyVolume ? (rule.Volume + "%") : Strings.Get("LeaveUnchanged");
+                volVal.Foreground = new SolidColorBrush(rule.ApplyVolume ? _pal.TextPrimary : _pal.TextMuted);
+                volVal.FontFamily = rule.ApplyVolume ? TarusPalette.MonoFont : TarusPalette.UiFont;
+                Commit();
+            };
+            volSlider.ValueChanged += delegate(object s, RoutedPropertyChangedEventArgs<double> e)
+            {
+                int v = (int)Math.Round(e.NewValue);
+                rule.Volume = v;
+                if (volSlider.IsEnabled) volVal.Text = v + "%";
+                Commit();
+            };
+            volSp.Children.Add(volSlider);
+            sp.Children.Add(volSp);
+
+            card.Child = sp;
+            return card;
+        }
+
         private void RenderEqTab()
         {
             _audio = AudioEngine.GetSnapshot();
@@ -1874,15 +2196,87 @@ namespace Sesle
 
             if (_generalSubTab == "behavior")
             {
-                StackPanel bStack = new StackPanel();
-                bStack.Children.Add(CreateGroupTitle(Strings.Get("AppBehaviorTitle"), Strings.Get("AppBehaviorDesc")));
-                bStack.Children.Add(MakeToggleRow(Strings.Get("StartWithWindows"), _draft.StartWithWindows, v => { _draft.StartWithWindows = v; Commit(); }));
-                bStack.Children.Add(MakeToggleRow(Strings.Get("StartInTray"), _draft.StartInTray, v => { _draft.StartInTray = v; Commit(); }));
-                bStack.Children.Add(MakeToggleRow(Strings.Get("MinimizeToTrayOnClose"), _draft.MinimizeToTrayOnClose, v => { _draft.MinimizeToTrayOnClose = v; Commit(); }));
-                bStack.Children.Add(MakeToggleRow(Strings.Get("AutoHideFlyout"), _draft.AutoHideFlyout, v => { _draft.AutoHideFlyout = v; Commit(); }));
-                bStack.Children.Add(MakeToggleRow(Strings.Get("BrieflyShowOnChange"), _draft.ShowBrieflyOnLevelChange, v => { _draft.ShowBrieflyOnLevelChange = v; Commit(); }));
-                _contentStack.Children.Add(MakeCard(bStack));
-                _contentStack.Children.Add(MakeCard(MakeToggleRow(Strings.Get("EnableHotkeys"), _draft.EnableHotkeys, v => { _draft.EnableHotkeys = v; Commit(); })));
+                Border appCard = MakeHotkeySectionCard();
+                StackPanel appSp = new StackPanel();
+                appSp.Children.Add(CreateGroupTitle(Strings.Get("AppBehaviorTitle"), Strings.Get("AppBehaviorDesc")));
+
+                appSp.Children.Add(MakeToggleRow(Strings.Get("StartWithWindows"), _draft.StartWithWindows, v =>
+                {
+                    _draft.StartWithWindows = v;
+                    Commit();
+                }));
+
+                StackPanel launchRadios = new StackPanel { Margin = new Thickness(18, 2, 0, 10) };
+                launchRadios.Children.Add(new TextBlock
+                {
+                    Text = Strings.Get("LaunchBehavior"),
+                    Foreground = new SolidColorBrush(_pal.TextMuted),
+                    FontSize = 11.5,
+                    Margin = new Thickness(0, 0, 0, 6)
+                });
+                RadioButton rbTray = new RadioButton
+                {
+                    Content = Strings.Get("StartInTray"),
+                    Style = (Style)FindResource("ModernRadioButton"),
+                    GroupName = "LaunchBehavior",
+                    IsChecked = _draft.StartInTray,
+                    Margin = new Thickness(0, 0, 0, 6)
+                };
+                rbTray.Click += delegate { _draft.StartInTray = true; Commit(); };
+                RadioButton rbWin = new RadioButton
+                {
+                    Content = Strings.Get("ShowWindow"),
+                    Style = (Style)FindResource("ModernRadioButton"),
+                    GroupName = "LaunchBehavior",
+                    IsChecked = !_draft.StartInTray
+                };
+                rbWin.Click += delegate { _draft.StartInTray = false; Commit(); };
+                launchRadios.Children.Add(rbTray);
+                launchRadios.Children.Add(rbWin);
+                appSp.Children.Add(launchRadios);
+
+                appSp.Children.Add(MakeToggleRow(Strings.Get("ShowTrayIcon"), _draft.ShowTrayIcon, v =>
+                {
+                    _draft.ShowTrayIcon = v;
+                    Commit();
+                }));
+
+                StackPanel trayChecks = new StackPanel { Margin = new Thickness(18, 2, 0, 6) };
+                trayChecks.Children.Add(CreateModernCheckRow(Strings.Get("AutoHideFlyout"), _draft.AutoHideFlyout, v =>
+                {
+                    _draft.AutoHideFlyout = v;
+                    Commit();
+                }));
+                trayChecks.Children.Add(CreateModernCheckRow(Strings.Get("MinimizeToTrayOnClose"), _draft.MinimizeToTrayOnClose, v =>
+                {
+                    _draft.MinimizeToTrayOnClose = v;
+                    Commit();
+                }));
+                appSp.Children.Add(trayChecks);
+
+                appSp.Children.Add(MakeToggleRow(Strings.Get("BrieflyShowOnChange"), _draft.ShowBrieflyOnLevelChange, v =>
+                {
+                    _draft.ShowBrieflyOnLevelChange = v;
+                    Commit();
+                }));
+                appCard.Child = appSp;
+                _contentStack.Children.Add(appCard);
+
+                Border autoCard = MakeHotkeySectionCard();
+                StackPanel autoSp = new StackPanel();
+                autoSp.Children.Add(CreateGroupTitle(Strings.Get("AutomationTitle"), Strings.Get("AutomationDesc")));
+                autoSp.Children.Add(MakeToggleRow(Strings.Get("TabAppRules"), _draft.EnableAppRules, v =>
+                {
+                    _draft.EnableAppRules = v;
+                    Commit();
+                }));
+                autoSp.Children.Add(MakeToggleRow(Strings.Get("TabHotkeys"), _draft.EnableHotkeys, v =>
+                {
+                    _draft.EnableHotkeys = v;
+                    Commit();
+                }));
+                autoCard.Child = autoSp;
+                _contentStack.Children.Add(autoCard);
             }
             else
             {

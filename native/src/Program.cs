@@ -112,6 +112,7 @@ namespace Sesle
                 SesleAppWindow win = new SesleAppWindow(clone, SesleTab.Mixer, null, null);
                 win.SelectTab(SesleTab.Mixer);
                 win.SelectTab(SesleTab.Presets);
+                win.SelectTab(SesleTab.AppRules);
                 win.SelectTab(SesleTab.Equalizer);
                 win.SelectTab(SesleTab.Hotkeys);
                 win.SelectTab(SesleTab.General);

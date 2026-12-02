@@ -24,13 +24,37 @@ namespace Sesle
 
     public class HotkeyBinding
     {
-        public string Action { get; set; } // VolUp, VolDown, MuteToggle, CyclePresets
+        public string Action { get; set; } // VolUp, VolDown, MuteToggle, CyclePresets, CycleDevices
         public uint VirtualKey { get; set; }
         public bool Ctrl { get; set; }
         public bool Alt { get; set; }
         public bool Shift { get; set; }
         public bool Enabled { get; set; }
         public int Step { get; set; }
+    }
+
+    public class AudioAppRuleItem
+    {
+        public string Id { get; set; }
+        public bool Enabled { get; set; }
+        public string ProcessName { get; set; }
+        public bool ApplyEq { get; set; }
+        public string EqProfileId { get; set; } // profile id or "rule_custom"
+        public int[] CustomBands { get; set; }
+        public bool ApplyVolume { get; set; }
+        public int Volume { get; set; }
+
+        public AudioAppRuleItem()
+        {
+            Id = Guid.NewGuid().ToString("N");
+            Enabled = true;
+            ProcessName = "spotify.exe";
+            ApplyEq = true;
+            EqProfileId = "bass";
+            CustomBands = new int[10];
+            ApplyVolume = false;
+            Volume = 70;
+        }
     }
 
     public class AppSettings
@@ -40,11 +64,13 @@ namespace Sesle
         public string AccentColorHex { get; set; }
         public bool StartWithWindows { get; set; }
         public bool StartInTray { get; set; }
+        public bool ShowTrayIcon { get; set; }
         public bool MinimizeToTrayOnClose { get; set; }
         public bool AutoHideFlyout { get; set; }
         public bool ShowBrieflyOnLevelChange { get; set; }
         public bool ShowModeBadge { get; set; }
         public bool EnableHotkeys { get; set; }
+        public bool EnableAppRules { get; set; }
         public bool EqualizerEnabled { get; set; }
         public int FlyoutOpacity { get; set; }
         public string TestAudioFilePath { get; set; }
@@ -59,6 +85,7 @@ namespace Sesle
         public int EqPresetRevision { get; set; }
         public List<EqProfile> EqProfiles { get; set; }
         public List<AudioPresetItem> Presets { get; set; }
+        public List<AudioAppRuleItem> AppRules { get; set; }
         public List<HotkeyBinding> Hotkeys { get; set; }
 
         public AppSettings()
@@ -68,11 +95,13 @@ namespace Sesle
             AccentColorHex = "";
             StartWithWindows = false;
             StartInTray = true;
+            ShowTrayIcon = true;
             MinimizeToTrayOnClose = true;
             AutoHideFlyout = true;
             ShowBrieflyOnLevelChange = true;
             ShowModeBadge = true;
             EnableHotkeys = true;
+            EnableAppRules = true;
             EqualizerEnabled = true;
             FlyoutOpacity = 100;
             TestAudioFilePath = "";
@@ -106,11 +135,13 @@ namespace Sesle
                 AccentColorHex = "",
                 StartWithWindows = false,
                 StartInTray = true,
+                ShowTrayIcon = true,
                 MinimizeToTrayOnClose = true,
                 AutoHideFlyout = true,
                 ShowBrieflyOnLevelChange = true,
                 ShowModeBadge = true,
                 EnableHotkeys = true,
+                EnableAppRules = true,
                 EqualizerEnabled = true,
                 FlyoutOpacity = 100,
                 TestAudioFilePath = "",
@@ -123,6 +154,7 @@ namespace Sesle
                 EqPresetRevision = 3,
                 EqProfiles = CreateDefaultEqProfiles(),
                 Presets = CreateDefaultPresets(),
+                AppRules = new List<AudioAppRuleItem>(),
                 Hotkeys = CreateDefaultHotkeys()
             };
         }
@@ -198,11 +230,18 @@ namespace Sesle
                     {
                         if (string.IsNullOrEmpty(loaded.Language)) loaded.Language = def.Language;
                         if (string.IsNullOrEmpty(loaded.ThemeMode)) loaded.ThemeMode = def.ThemeMode;
+                        if (!raw.Contains("\"ShowTrayIcon\"")) loaded.ShowTrayIcon = true;
                         if (!raw.Contains("\"AutoHideFlyout\"")) loaded.AutoHideFlyout = true;
                         if (!raw.Contains("\"ShowBrieflyOnLevelChange\"")) loaded.ShowBrieflyOnLevelChange = true;
                         if (!raw.Contains("\"ShowModeBadge\"")) loaded.ShowModeBadge = true;
                         if (!raw.Contains("\"EnableHotkeys\"")) loaded.EnableHotkeys = true;
+                        if (!raw.Contains("\"EnableAppRules\"")) loaded.EnableAppRules = true;
                         if (!raw.Contains("\"EqualizerEnabled\"")) loaded.EqualizerEnabled = true;
+                        if (loaded.AppRules == null) loaded.AppRules = new List<AudioAppRuleItem>();
+                        foreach (AudioAppRuleItem r in loaded.AppRules)
+                        {
+                            if (r.CustomBands == null || r.CustomBands.Length != 10) r.CustomBands = new int[10];
+                        }
                         if (loaded.FlyoutOpacity < 45 || loaded.FlyoutOpacity > 100) loaded.FlyoutOpacity = def.FlyoutOpacity;
                         if (loaded.EqProfiles == null || loaded.EqProfiles.Count == 0) loaded.EqProfiles = def.EqProfiles;
                         if (loaded.EqProfiles.Find(x => x.Id == "custom") == null)

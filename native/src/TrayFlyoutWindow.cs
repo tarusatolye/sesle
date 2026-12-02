@@ -62,6 +62,14 @@ namespace Sesle
         private DateTime _lastSelfVolumeSetUtc = DateTime.MinValue;
         private readonly Dictionary<int, HotkeyBinding> _registeredHotkeys = new Dictionary<int, HotkeyBinding>();
 
+        // Foreground app rules state
+        private string _activeAppRuleId = null;
+        private string _savedPreRuleEqId = "flat";
+        private bool _savedPreRuleEqEnabled = true;
+        private int[] _savedPreRuleBands = new int[10];
+        private bool _savedPreRuleVolumeChanged = false;
+        private int _savedPreRuleVolume = 100;
+
         private Border _cardBorder;
         private Button _settingsBtn;
         private Button _filterBtn;
@@ -186,6 +194,10 @@ namespace Sesle
         private void OnLiveSyncTick(object sender, EventArgs e)
         {
             _syncTickCounter++;
+            if ((_syncTickCounter % 4) == 0 && Mouse.LeftButton != MouseButtonState.Pressed)
+            {
+                EvaluateAppRules();
+            }
             bool visible = IsVisible;
 
             if (!visible)
@@ -536,7 +548,7 @@ namespace Sesle
             _trayIcon = new Forms.NotifyIcon
             {
                 Text = "Sesle · Tarus",
-                Visible = true,
+                Visible = _settings == null || _settings.ShowTrayIcon,
                 Icon = IconFactory.GetCachedVolumeTrayIcon(_audio != null ? _audio.MasterVolume : 100, _audio != null && _audio.MasterMuted)
             };
             RebuildTrayMenu();
@@ -1226,9 +1238,11 @@ namespace Sesle
                 delegate(AppSettings updated)
                 {
                     _settings = updated;
+                    if (_trayIcon != null) _trayIcon.Visible = _settings.ShowTrayIcon;
                     RebuildUi();
                     RebuildTrayMenu();
                     RegisterAppHotkeys();
+                    EvaluateAppRules();
                     Opacity = GetTargetFlyoutOpacity();
                 },
                 delegate { RefreshAudioAndRebuild(); }
@@ -1278,6 +1292,144 @@ namespace Sesle
             double h = ActualHeight > 0 ? ActualHeight : 340;
             Left = _anchorRight - w;
             Top = Math.Max(_anchorWorkTop, _anchorWorkBottom - h);
+        }
+
+        private static string GetForegroundProcessName()
+        {
+            try
+            {
+                IntPtr hwnd = NativeMethods.GetForegroundWindow();
+                if (hwnd == IntPtr.Zero) return "";
+                uint pid;
+                NativeMethods.GetWindowThreadProcessId(hwnd, out pid);
+                if (pid == 0) return "";
+                using (Process proc = Process.GetProcessById((int)pid))
+                {
+                    return proc.ProcessName ?? "";
+                }
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        private int[] ResolveRuleEqBands(AudioAppRuleItem rule)
+        {
+            if (rule == null) return new int[10];
+            if (string.Equals(rule.EqProfileId, "rule_custom", StringComparison.OrdinalIgnoreCase))
+            {
+                return (rule.CustomBands != null && rule.CustomBands.Length == 10)
+                    ? (int[])rule.CustomBands.Clone()
+                    : new int[10];
+            }
+            if (_settings != null && _settings.EqProfiles != null)
+            {
+                EqProfile ep = _settings.EqProfiles.Find(x => string.Equals(x.Id, rule.EqProfileId, StringComparison.OrdinalIgnoreCase));
+                if (ep != null && ep.Bands != null && ep.Bands.Length == 10)
+                {
+                    return (int[])ep.Bands.Clone();
+                }
+            }
+            return SettingsManager.GetDefaultBandsForEqProfile(rule.EqProfileId);
+        }
+
+        private void EvaluateAppRules()
+        {
+            if (_settings == null || !_settings.EnableAppRules || _settings.AppRules == null || _settings.AppRules.Count == 0)
+            {
+                if (_activeAppRuleId != null) RestoreBeforeAppRule();
+                return;
+            }
+
+            string fgProc = GetForegroundProcessName();
+            if (string.IsNullOrEmpty(fgProc)) return;
+
+            if (fgProc.Equals("Sesle", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            AudioAppRuleItem matched = null;
+            foreach (AudioAppRuleItem rule in _settings.AppRules)
+            {
+                if (rule == null || !rule.Enabled || string.IsNullOrWhiteSpace(rule.ProcessName)) continue;
+                string normalized = rule.ProcessName.Trim();
+                if (normalized.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    normalized = normalized.Substring(0, normalized.Length - 4);
+                }
+                if (string.Equals(normalized, fgProc, StringComparison.OrdinalIgnoreCase))
+                {
+                    matched = rule;
+                    break;
+                }
+            }
+
+            if (matched != null)
+            {
+                if (string.Equals(_activeAppRuleId, matched.Id, StringComparison.Ordinal)) return;
+
+                if (_activeAppRuleId == null)
+                {
+                    _savedPreRuleEqId = _settings.ActiveEqProfileId ?? "flat";
+                    _savedPreRuleEqEnabled = _settings.EqualizerEnabled;
+                    _savedPreRuleBands = new int[10];
+                    if (_settings.EqProfiles != null)
+                    {
+                        EqProfile curEq = _settings.EqProfiles.Find(x => string.Equals(x.Id, _savedPreRuleEqId, StringComparison.OrdinalIgnoreCase));
+                        if (curEq != null && curEq.Bands != null && curEq.Bands.Length == 10)
+                        {
+                            _savedPreRuleBands = (int[])curEq.Bands.Clone();
+                        }
+                    }
+                    AudioSnapshot curSnap = AudioEngine.GetSnapshot();
+                    _savedPreRuleVolume = curSnap != null ? curSnap.MasterVolume : 100;
+                    _savedPreRuleVolumeChanged = false;
+                }
+
+                _activeAppRuleId = matched.Id;
+                if (matched.ApplyEq)
+                {
+                    int[] bands = ResolveRuleEqBands(matched);
+                    if (!string.Equals(matched.EqProfileId, "rule_custom", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _settings.ActiveEqProfileId = matched.EqProfileId;
+                    }
+                    AudioEngine.ApplyEqBands(bands, true);
+                    UpdateEqChipsVisualState();
+                }
+                if (matched.ApplyVolume)
+                {
+                    _savedPreRuleVolumeChanged = true;
+                    _lastSelfVolumeSetUtc = DateTime.UtcNow;
+                    int targetVol = Math.Max(0, Math.Min(100, matched.Volume));
+                    AudioEngine.SetMasterVolume(targetVol, false);
+                    _lastObservedVol = targetVol;
+                    _lastObservedMuted = false;
+                    SyncAudioValuesInPlace(AudioEngine.GetSnapshot());
+                }
+            }
+            else if (_activeAppRuleId != null)
+            {
+                RestoreBeforeAppRule();
+            }
+        }
+
+        private void RestoreBeforeAppRule()
+        {
+            _activeAppRuleId = null;
+            _settings.ActiveEqProfileId = _savedPreRuleEqId;
+            AudioEngine.ApplyEqBands(_savedPreRuleBands, _savedPreRuleEqEnabled);
+            UpdateEqChipsVisualState();
+            if (_savedPreRuleVolumeChanged)
+            {
+                _savedPreRuleVolumeChanged = false;
+                _lastSelfVolumeSetUtc = DateTime.UtcNow;
+                AudioEngine.SetMasterVolume(_savedPreRuleVolume, false);
+                _lastObservedVol = _savedPreRuleVolume;
+                SyncAudioValuesInPlace(AudioEngine.GetSnapshot());
+            }
         }
 
         private void ExitApplication()
