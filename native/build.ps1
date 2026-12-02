@@ -25,6 +25,8 @@ $Sources = @(
     (Join-Path $SrcDir "TarusPalette.cs"),
     (Join-Path $SrcDir "TarusTrayMenuRenderer.cs"),
     (Join-Path $SrcDir "ThemeResources.cs"),
+    (Join-Path $SrcDir "GlobalMouseHook.cs"),
+    (Join-Path $SrcDir "OsdPopupWindow.cs"),
     (Join-Path $SrcDir "SesleAppWindow.cs"),
     (Join-Path $SrcDir "TrayFlyoutWindow.cs"),
     (Join-Path $SrcDir "Program.cs")

@@ -22,6 +22,11 @@ namespace Sesle
         private SesleAppWindow _appWindow;
         private Forms.NotifyIcon _trayIcon;
         private HwndSource _hwndSource;
+        private GlobalMouseHook _mouseHook;
+        private OsdPopupWindow _osdPopup;
+        private Slider _masterSlider;
+        private TextBlock _masterValText;
+        private Button _masterMuteBtn;
 
         private bool _isClosingForExit = false;
         private bool _cleanedUp = false;
@@ -30,6 +35,7 @@ namespace Sesle
         private double _anchorWorkTop = 0;
         private double _anchorWorkBottom = 0;
         private DateTime _lastDeactivatedUtc = DateTime.MinValue;
+        private DateTime _lastShownUtc = DateTime.MinValue;
 
         private Border _cardBorder;
         private Button _settingsBtn;
@@ -49,7 +55,7 @@ namespace Sesle
             _audio = AudioEngine.GetSnapshot();
 
             Title = "Sesle";
-            Width = 312;
+            Width = 376;
             SizeToContent = SizeToContent.Height;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -63,6 +69,11 @@ namespace Sesle
             SnapsToDevicePixels = true;
             Icon = IconFactory.CreateWpfAppIcon(128);
 
+            Loaded += delegate
+            {
+                PositionNearTray();
+                ThemeResources.AnimateTarusEntry(_cardBorder);
+            };
             SourceInitialized += OnSourceInitialized;
             SizeChanged += delegate
             {
@@ -70,6 +81,10 @@ namespace Sesle
             };
             Deactivated += delegate
             {
+                if ((DateTime.UtcNow - _lastShownUtc).TotalMilliseconds < 500)
+                {
+                    return;
+                }
                 _lastDeactivatedUtc = DateTime.UtcNow;
                 if (_filterOverlay != null) _filterOverlay.Visibility = Visibility.Collapsed;
                 if (IsVisible && !_isClosingForExit) Hide();
@@ -85,6 +100,44 @@ namespace Sesle
 
             SetupTrayIcon();
             RebuildUi();
+            _osdPopup = new OsdPopupWindow(_pal);
+            _mouseHook = new GlobalMouseHook();
+            _mouseHook.AttachTrayIcon(_trayIcon);
+            _mouseHook.MouseInputHandler = OnGlobalMouseInput;
+            _mouseHook.Start();
+        }
+
+        private bool OnGlobalMouseInput(GlobalMouseEventArgs e)
+        {
+            if (e.IsOverTrayIcon && (e.Kind == MouseInputKind.WheelUp || e.Kind == MouseInputKind.WheelDown))
+            {
+                bool up = e.Kind == MouseInputKind.WheelUp;
+                int step = e.Shift ? 2 : 5;
+                int delta = up ? step : -step;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    AudioSnapshot snap = AudioEngine.GetSnapshot();
+                    int next = Math.Max(0, Math.Min(100, snap.MasterVolume + delta));
+                    AudioEngine.SetMasterVolume(next, false);
+                    _audio = AudioEngine.GetSnapshot();
+                    _audio.MasterVolume = next;
+                    _audio.MasterMuted = false;
+
+                    if (IsVisible && _masterSlider != null)
+                    {
+                        _masterSlider.Value = next;
+                        if (_masterValText != null) _masterValText.Text = next + "%";
+                        if (_masterMuteBtn != null) _masterMuteBtn.Content = "🔊";
+                    }
+                    else if (_osdPopup != null)
+                    {
+                        _osdPopup.ShowVolume(_pal, Strings.Get("MasterVolume"), next, false);
+                    }
+                }));
+                e.Handled = true;
+                return true;
+            }
+            return false;
         }
 
         private void OnSourceInitialized(object sender, EventArgs e)
@@ -190,7 +243,7 @@ namespace Sesle
             Resources.MergedDictionaries.Clear();
             Resources.MergedDictionaries.Add(ThemeResources.CreateResourceDictionary(_pal));
 
-            Grid root = new Grid { Margin = new Thickness(8) };
+            Grid root = new Grid { Margin = new Thickness(12) };
             _cardBorder = new Border
             {
                 CornerRadius = new CornerRadius(10),
@@ -357,6 +410,10 @@ namespace Sesle
                 Value = _audio.MasterVolume,
                 Style = (Style)FindResource("BlueSliderStyle")
             };
+            _masterSlider = ms;
+            _masterValText = mv;
+            _masterMuteBtn = mm;
+
             mm.Click += delegate
             {
                 _audio.MasterMuted = !_audio.MasterMuted;
@@ -372,6 +429,13 @@ namespace Sesle
                 AudioEngine.SetMasterVolume(v, false);
                 mv.Text = v + "%";
                 mm.Content = "🔊";
+            };
+            _masterSection.PreviewMouseWheel += delegate(object s, MouseWheelEventArgs e)
+            {
+                int step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 5 : 2;
+                double delta = e.Delta > 0 ? step : -step;
+                ms.Value = Math.Max(0, Math.Min(100, ms.Value + delta));
+                e.Handled = true;
             };
             Grid.SetColumn(mm, 0);
             Grid.SetColumn(ms, 1);
@@ -431,6 +495,13 @@ namespace Sesle
                     AudioEngine.SetSessionVolume(cs.Id, v, false);
                     av.Text = v + "%";
                 };
+                row.PreviewMouseWheel += delegate(object s, MouseWheelEventArgs e)
+                {
+                    int step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 5 : 2;
+                    double delta = e.Delta > 0 ? step : -step;
+                    aslider.Value = Math.Max(0, Math.Min(100, aslider.Value + delta));
+                    e.Handled = true;
+                };
                 row.Children.Add(aslider);
                 _appsSection.Children.Add(row);
             }
@@ -447,14 +518,33 @@ namespace Sesle
 
             // 4. EQ Mode chips
             _eqSection = new StackPanel { Visibility = _settings.ShowEqInFlyout ? Visibility.Visible : Visibility.Collapsed };
-            _eqSection.Children.Add(new TextBlock
+            Grid eqHead = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            eqHead.Children.Add(new TextBlock
             {
                 Text = Strings.Get("EqModes"),
                 Foreground = new SolidColorBrush(_pal.TextMuted),
                 FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 0, 0, 6)
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center
             });
+            if (!_audio.EqualizerAvailable)
+            {
+                Button apoHintBtn = new Button
+                {
+                    Content = Strings.Get("EqApoNeededBadge"),
+                    Style = (Style)FindResource("SecondaryActionButton"),
+                    Height = 20,
+                    FontSize = 10,
+                    Padding = new Thickness(7, 0, 7, 0),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36)),
+                    ToolTip = Strings.Get("EqApoMissing")
+                };
+                apoHintBtn.Click += delegate { OpenAppWindow(SesleTab.Equalizer); };
+                eqHead.Children.Add(apoHintBtn);
+            }
+            _eqSection.Children.Add(eqHead);
             WrapPanel eqChips = new WrapPanel();
             foreach (EqProfile p in _settings.EqProfiles)
             {
@@ -573,11 +663,21 @@ namespace Sesle
 
         public void ShowFlyout()
         {
+            _lastShownUtc = DateTime.UtcNow;
             RefreshAudioAndRebuild();
-            if (!_hasBeenPositioned) PositionNearTray();
-            else AnchorToBottomRight();
             Show();
+            WindowState = WindowState.Normal;
+            UpdateLayout();
+            PositionNearTray();
+            ThemeResources.AnimateTarusEntry(_cardBorder);
+            try
+            {
+                IntPtr hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd != IntPtr.Zero) NativeMethods.SetForegroundWindow(hwnd);
+            }
+            catch { }
             Activate();
+            Focus();
         }
 
         private void RefreshAudioAndRebuild()
@@ -656,6 +756,16 @@ namespace Sesle
             if (_cleanedUp) return;
             _cleanedUp = true;
             _isClosingForExit = true;
+            if (_mouseHook != null)
+            {
+                _mouseHook.Dispose();
+                _mouseHook = null;
+            }
+            if (_osdPopup != null)
+            {
+                _osdPopup.Close();
+                _osdPopup = null;
+            }
             if (_trayIcon != null)
             {
                 _trayIcon.Visible = false;

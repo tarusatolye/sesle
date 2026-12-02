@@ -470,7 +470,12 @@ namespace Sesle
                 AudioEngine.SetMasterVolume(v, false);
                 mVal.Text = v + "%";
                 muteBtn.Content = Strings.Get("MuteMaster");
-                if (_onRefreshAudio != null) _onRefreshAudio();
+            };
+            masterSlider.PreviewMouseWheel += delegate(object s, MouseWheelEventArgs e)
+            {
+                double delta = e.Delta > 0 ? 2 : -2;
+                masterSlider.Value = Math.Max(0, Math.Min(100, masterSlider.Value + delta));
+                e.Handled = true;
             };
 
             Grid.SetColumn(muteBtn, 0);
@@ -610,7 +615,12 @@ namespace Sesle
                         AudioEngine.SetSessionVolume(cs.Id, v, false);
                         sv.Text = v + "%";
                         sm.Content = "🔊";
-                        if (_onRefreshAudio != null) _onRefreshAudio();
+                    };
+                    ss.PreviewMouseWheel += delegate(object s, MouseWheelEventArgs e)
+                    {
+                        double delta = e.Delta > 0 ? 2 : -2;
+                        ss.Value = Math.Max(0, Math.Min(100, ss.Value + delta));
+                        e.Handled = true;
                     };
                     Grid.SetColumn(sm, 0);
                     Grid.SetColumn(ss, 1);
@@ -672,14 +682,66 @@ namespace Sesle
             presets.Children.Add(resetBtn);
             eqStack.Children.Add(presets);
 
-            eqStack.Children.Add(new TextBlock
+            if (!_audio.EqualizerAvailable)
             {
-                Text = _audio.EqualizerAvailable ? Strings.Get("EqApoActive") : Strings.Get("EqApoMissing"),
-                Foreground = new SolidColorBrush(_audio.EqualizerAvailable ? _pal.SuccessGreen : _pal.TextMuted),
-                FontSize = 11.5,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, 14)
-            });
+                Border warnBox = new Border
+                {
+                    CornerRadius = new CornerRadius(8),
+                    Background = new SolidColorBrush(Color.FromArgb(24, 245, 158, 11)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(140, 245, 158, 11)),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(12, 10, 12, 10),
+                    Margin = new Thickness(0, 0, 0, 14)
+                };
+                StackPanel wsp = new StackPanel();
+                wsp.Children.Add(new TextBlock
+                {
+                    Text = Strings.Get("EqApoMissing"),
+                    Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36)),
+                    FontSize = 11.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 8)
+                });
+                StackPanel wBtns = new StackPanel { Orientation = Orientation.Horizontal };
+                Button dlApo = new Button
+                {
+                    Content = Strings.Get("EqOpenApoBtn"),
+                    Style = (Style)FindResource("PrimaryBlueButton"),
+                    Height = 26,
+                    FontSize = 11.5,
+                    Padding = new Thickness(10, 0, 10, 0),
+                    Margin = new Thickness(0, 0, 8, 0)
+                };
+                dlApo.Click += delegate
+                {
+                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://sourceforge.net/projects/equalizerapo/") { UseShellExecute = true }); } catch { }
+                };
+                Button recheckBtn = new Button
+                {
+                    Content = Strings.Get("EqRecheckBtn"),
+                    Style = (Style)FindResource("SecondaryActionButton"),
+                    Height = 26,
+                    FontSize = 11.5,
+                    Padding = new Thickness(10, 0, 10, 0)
+                };
+                recheckBtn.Click += delegate { RenderActiveTab(); };
+                wBtns.Children.Add(dlApo);
+                wBtns.Children.Add(recheckBtn);
+                wsp.Children.Add(wBtns);
+                warnBox.Child = wsp;
+                eqStack.Children.Add(warnBox);
+            }
+            else
+            {
+                eqStack.Children.Add(new TextBlock
+                {
+                    Text = Strings.Get("EqApoActive"),
+                    Foreground = new SolidColorBrush(_pal.SuccessGreen),
+                    FontSize = 11.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 14)
+                });
+            }
 
             Grid bandsGrid = new Grid();
             for (int i = 0; i < 10; i++)
@@ -719,6 +781,12 @@ namespace Sesle
                     dbText.Text = (v > 0 ? "+" : "") + v;
                     AudioEngine.ApplyEqBands(active.Bands);
                     Commit();
+                };
+                s.PreviewMouseWheel += delegate(object sender, MouseWheelEventArgs e)
+                {
+                    double delta = e.Delta > 0 ? 1 : -1;
+                    s.Value = Math.Max(-12, Math.Min(12, s.Value + delta));
+                    e.Handled = true;
                 };
                 TextBlock fqText = new TextBlock
                 {

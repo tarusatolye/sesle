@@ -89,7 +89,10 @@ namespace Sesle
                 TrayFlyoutWindow flyout = new TrayFlyoutWindow(settings, showMsg, startMinimized);
                 if (!startMinimized)
                 {
-                    flyout.ShowFlyout();
+                    app.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(delegate
+                    {
+                        flyout.ShowFlyout();
+                    }));
                 }
 
                 app.Run();
