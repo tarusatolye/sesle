@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -14,6 +15,15 @@ namespace Sesle
 {
     internal class TrayFlyoutWindow : Window
     {
+        private class SessionRowWidgets
+        {
+            public string SessionId;
+            public Slider VolSlider;
+            public TextBlock ValText;
+        }
+
+        private const int HOTKEY_BASE_ID = 9200;
+
         private AppSettings _settings;
         private AudioSnapshot _audio;
         private TarusPalette _pal;
@@ -24,10 +34,17 @@ namespace Sesle
         private HwndSource _hwndSource;
         private GlobalMouseHook _mouseHook;
         private OsdPopupWindow _osdPopup;
+        private readonly DispatcherTimer _liveSyncTimer;
+        private int _syncTickCounter;
+
         private Slider _masterSlider;
         private TextBlock _masterValText;
         private Button _masterMuteBtn;
+        private Viewbox _masterIconView;
+        private readonly Dictionary<string, SessionRowWidgets> _sessionRows = new Dictionary<string, SessionRowWidgets>();
+        private string _lastTopologyKey = "";
 
+        private bool _isUpdatingUi = false;
         private bool _isClosingForExit = false;
         private bool _cleanedUp = false;
         private bool _hasBeenPositioned = false;
@@ -36,6 +53,13 @@ namespace Sesle
         private double _anchorWorkBottom = 0;
         private DateTime _lastDeactivatedUtc = DateTime.MinValue;
         private DateTime _lastShownUtc = DateTime.MinValue;
+
+        private int _lastTrayBucket = -1;
+        private bool _lastTrayLight = false;
+        private int _lastObservedVol = -1;
+        private bool _lastObservedMuted = false;
+        private DateTime _lastSelfVolumeSetUtc = DateTime.MinValue;
+        private readonly Dictionary<int, HotkeyBinding> _registeredHotkeys = new Dictionary<int, HotkeyBinding>();
 
         private Border _cardBorder;
         private Button _settingsBtn;
@@ -47,6 +71,9 @@ namespace Sesle
         private StackPanel _devicesSection;
         private StackPanel _appsSection;
         private StackPanel _eqSection;
+        private CheckBox _eqToggleSwitch;
+        private StackPanel _eqChipsWrap;
+        private readonly Dictionary<string, Button> _eqChipButtons = new Dictionary<string, Button>();
 
         public TrayFlyoutWindow(AppSettings settings, uint showInstanceMessage, bool startMinimized)
         {
@@ -71,8 +98,9 @@ namespace Sesle
 
             Loaded += delegate
             {
+                UpdateLayout();
                 PositionNearTray();
-                ThemeResources.AnimateTarusEntry(_cardBorder);
+                Opacity = GetTargetFlyoutOpacity();
             };
             SourceInitialized += OnSourceInitialized;
             SizeChanged += delegate
@@ -81,13 +109,13 @@ namespace Sesle
             };
             Deactivated += delegate
             {
-                if ((DateTime.UtcNow - _lastShownUtc).TotalMilliseconds < 500)
+                if ((DateTime.UtcNow - _lastShownUtc).TotalMilliseconds < 350)
                 {
                     return;
                 }
                 _lastDeactivatedUtc = DateTime.UtcNow;
                 if (_filterOverlay != null) _filterOverlay.Visibility = Visibility.Collapsed;
-                if (IsVisible && !_isClosingForExit) Hide();
+                if (IsVisible && !_isClosingForExit && _settings.AutoHideFlyout) Hide();
             };
             PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -99,12 +127,180 @@ namespace Sesle
             };
 
             SetupTrayIcon();
+            ApplyActiveEqToEngine();
             RebuildUi();
             _osdPopup = new OsdPopupWindow(_pal);
+
             _mouseHook = new GlobalMouseHook();
             _mouseHook.AttachTrayIcon(_trayIcon);
             _mouseHook.MouseInputHandler = OnGlobalMouseInput;
             _mouseHook.Start();
+
+            _liveSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _liveSyncTimer.Tick += OnLiveSyncTick;
+            _liveSyncTimer.Start();
+            if (_audio != null)
+            {
+                _lastObservedVol = _audio.MasterVolume;
+                _lastObservedMuted = _audio.MasterMuted;
+            }
+        }
+
+        private double GetTargetFlyoutOpacity()
+        {
+            int pct = _settings != null ? _settings.FlyoutOpacity : 100;
+            if (pct < 45) pct = 45;
+            if (pct > 100) pct = 100;
+            return pct / 100.0;
+        }
+
+        private static string ComputeTopologyKey(AudioSnapshot snap)
+        {
+            if (snap == null) return "";
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            if (snap.Devices != null)
+            {
+                foreach (AudioDeviceItem d in snap.Devices)
+                {
+                    sb.Append(d.Id).Append(d.IsDefault ? "*|" : "|");
+                }
+            }
+            sb.Append("#");
+            if (snap.Sessions != null)
+            {
+                int count = 0;
+                foreach (AudioSessionItem s in snap.Sessions)
+                {
+                    if (count >= 5) break;
+                    sb.Append(s.Id).Append("|");
+                    count++;
+                }
+            }
+            sb.Append("#").Append(snap.EqualizerAvailable ? "1" : "0");
+            return sb.ToString();
+        }
+
+        private void OnLiveSyncTick(object sender, EventArgs e)
+        {
+            _syncTickCounter++;
+            bool visible = IsVisible;
+
+            if (!visible)
+            {
+                int curVol;
+                bool curMuted;
+                if (AudioEngine.GetMasterVolumeState(out curVol, out curMuted))
+                {
+                    bool changed = (_lastObservedVol >= 0) && (curVol != _lastObservedVol || curMuted != _lastObservedMuted);
+                    _lastObservedVol = curVol;
+                    _lastObservedMuted = curMuted;
+                    if (_audio != null)
+                    {
+                        _audio.MasterVolume = curVol;
+                        _audio.MasterMuted = curMuted;
+                    }
+                    UpdateTrayIconForVolume(curVol, curMuted);
+
+                    if (changed && _settings.ShowBrieflyOnLevelChange && _osdPopup != null &&
+                        (DateTime.UtcNow - _lastSelfVolumeSetUtc).TotalMilliseconds > 500)
+                    {
+                        _osdPopup.ShowVolume(_pal, _settings.FlyoutOpacity / 100.0, Strings.Get("MasterVolume"), ResolveActiveDeviceName(), curVol, curMuted);
+                    }
+                }
+                return;
+            }
+
+            if (Mouse.LeftButton == MouseButtonState.Pressed) return;
+
+            AudioSnapshot latest = AudioEngine.GetSnapshot();
+            if (latest == null) return;
+            _lastObservedVol = latest.MasterVolume;
+            _lastObservedMuted = latest.MasterMuted;
+
+            UpdateTrayIconForVolume(latest.MasterVolume, latest.MasterMuted);
+
+            string topo = ComputeTopologyKey(latest);
+            if (!string.Equals(topo, _lastTopologyKey, StringComparison.Ordinal))
+            {
+                _audio = latest;
+                RebuildUi();
+                UpdateLayout();
+                AnchorToBottomRight();
+                return;
+            }
+
+            SyncAudioValuesInPlace(latest);
+        }
+
+        private void SyncAudioValuesInPlace(AudioSnapshot latest)
+        {
+            if (latest == null) return;
+            bool masterChanged = _audio == null || _audio.MasterVolume != latest.MasterVolume || _audio.MasterMuted != latest.MasterMuted;
+            _audio = latest;
+
+            _isUpdatingUi = true;
+            try
+            {
+                if (_masterSlider != null && Math.Abs(_masterSlider.Value - latest.MasterVolume) > 0.5)
+                {
+                    _masterSlider.Value = latest.MasterVolume;
+                }
+                UpdateMasterVisuals(latest.MasterVolume, latest.MasterMuted);
+
+                if (latest.Sessions != null)
+                {
+                    foreach (AudioSessionItem sess in latest.Sessions)
+                    {
+                        SessionRowWidgets w;
+                        if (_sessionRows.TryGetValue(sess.Id, out w))
+                        {
+                            if (w.VolSlider != null && Math.Abs(w.VolSlider.Value - sess.Volume) > 0.5)
+                            {
+                                w.VolSlider.Value = sess.Volume;
+                            }
+                            if (w.ValText != null)
+                            {
+                                w.ValText.Text = sess.Muted ? Strings.Get("Muted") : (sess.Volume + "%");
+                            }
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _isUpdatingUi = false;
+            }
+
+            if (masterChanged)
+            {
+                RebuildTrayMenu();
+            }
+        }
+
+        private void UpdateMasterVisuals(int volume, bool muted)
+        {
+            if (_masterValText != null)
+            {
+                _masterValText.Text = muted ? Strings.Get("Muted") : (volume + "%");
+            }
+            if (_masterIconView != null && _pal != null)
+            {
+                IconFactory.UpdateSpeakerView(_masterIconView, volume, muted, new SolidColorBrush(_pal.TextPrimary), new SolidColorBrush(_pal.TextMuted));
+            }
+            UpdateTrayIconForVolume(volume, muted);
+        }
+
+        private void UpdateTrayIconForVolume(int volume, bool muted)
+        {
+            if (_trayIcon == null) return;
+            int bucket = IconFactory.GetVolumeBucket(volume, muted);
+            bool light = IconFactory.IsLightTaskbar();
+            if (bucket != _lastTrayBucket || light != _lastTrayLight)
+            {
+                _lastTrayBucket = bucket;
+                _lastTrayLight = light;
+                _trayIcon.Icon = IconFactory.GetCachedVolumeTrayIcon(volume, muted);
+            }
         }
 
         private bool OnGlobalMouseInput(GlobalMouseEventArgs e)
@@ -116,28 +312,41 @@ namespace Sesle
                 int delta = up ? step : -step;
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
-                    AudioSnapshot snap = AudioEngine.GetSnapshot();
-                    int next = Math.Max(0, Math.Min(100, snap.MasterVolume + delta));
-                    AudioEngine.SetMasterVolume(next, false);
-                    _audio = AudioEngine.GetSnapshot();
-                    _audio.MasterVolume = next;
-                    _audio.MasterMuted = false;
-
-                    if (IsVisible && _masterSlider != null)
-                    {
-                        _masterSlider.Value = next;
-                        if (_masterValText != null) _masterValText.Text = next + "%";
-                        if (_masterMuteBtn != null) _masterMuteBtn.Content = "🔊";
-                    }
-                    else if (_osdPopup != null)
-                    {
-                        _osdPopup.ShowVolume(_pal, Strings.Get("MasterVolume"), next, false);
-                    }
+                    AdjustMasterVolumeBy(delta, true);
                 }));
                 e.Handled = true;
                 return true;
             }
             return false;
+        }
+
+        private void AdjustMasterVolumeBy(int delta, bool showOsd)
+        {
+            AudioSnapshot snap = AudioEngine.GetSnapshot();
+            int next = Math.Max(0, Math.Min(100, snap.MasterVolume + delta));
+            _lastSelfVolumeSetUtc = DateTime.UtcNow;
+            _lastObservedVol = next;
+            _lastObservedMuted = false;
+            AudioEngine.SetMasterVolume(next, false);
+            snap.MasterVolume = next;
+            snap.MasterMuted = false;
+
+            SyncAudioValuesInPlace(snap);
+            if (!IsVisible && showOsd && _settings.ShowBrieflyOnLevelChange && _osdPopup != null)
+            {
+                _osdPopup.ShowVolume(_pal, _settings.FlyoutOpacity / 100.0, Strings.Get("MasterVolume"), ResolveActiveDeviceName(), next, false);
+            }
+        }
+
+        private string ResolveActiveDeviceName()
+        {
+            AudioSnapshot snap = _audio ?? AudioEngine.GetSnapshot();
+            if (snap != null && snap.Devices != null)
+            {
+                AudioDeviceItem def = snap.Devices.Find(d => d.IsDefault);
+                if (def != null && !string.IsNullOrEmpty(def.Name)) return def.Name;
+            }
+            return "";
         }
 
         private void OnSourceInitialized(object sender, EventArgs e)
@@ -150,11 +359,166 @@ namespace Sesle
             {
                 _hwndSource.AddHook(WndProc);
             }
+            RegisterAppHotkeys();
+        }
+
+        public void RegisterAppHotkeys()
+        {
+            if (_hwndSource == null) return;
+            IntPtr hwnd = _hwndSource.Handle;
+            UnregisterAppHotkeys();
+            if (_settings == null || !_settings.EnableHotkeys || _settings.Hotkeys == null) return;
+            if (_appWindow != null && _appWindow.IsRecordingHotkey) return;
+
+            int id = HOTKEY_BASE_ID;
+            foreach (HotkeyBinding hk in _settings.Hotkeys)
+            {
+                if (!hk.Enabled || hk.VirtualKey == 0) continue;
+                uint mods = 0;
+                if (hk.Ctrl) mods |= NativeMethods.MOD_CONTROL;
+                if (hk.Alt) mods |= NativeMethods.MOD_ALT;
+                if (hk.Shift) mods |= NativeMethods.MOD_SHIFT;
+                if (hk.Action == "MuteToggle" || hk.Action == "CyclePresets" || hk.Action == "CycleDevices") mods |= NativeMethods.MOD_NOREPEAT;
+
+                if (NativeMethods.RegisterHotKey(hwnd, id, mods, hk.VirtualKey))
+                {
+                    _registeredHotkeys[id] = hk;
+                }
+                id++;
+            }
+        }
+
+        private void UnregisterAppHotkeys()
+        {
+            if (_hwndSource == null) return;
+            IntPtr hwnd = _hwndSource.Handle;
+            foreach (int id in _registeredHotkeys.Keys)
+            {
+                NativeMethods.UnregisterHotKey(hwnd, id);
+            }
+            _registeredHotkeys.Clear();
+        }
+
+        private void ExecuteHotkey(HotkeyBinding hk)
+        {
+            if (hk == null) return;
+            int step = hk.Step > 0 ? hk.Step : 5;
+            if (hk.Action == "VolUp")
+            {
+                AdjustMasterVolumeBy(step, true);
+            }
+            else if (hk.Action == "VolDown")
+            {
+                AdjustMasterVolumeBy(-step, true);
+            }
+            else if (hk.Action == "MuteToggle")
+            {
+                AudioSnapshot snap = AudioEngine.GetSnapshot();
+                bool nextMute = !snap.MasterMuted;
+                _lastSelfVolumeSetUtc = DateTime.UtcNow;
+                _lastObservedVol = snap.MasterVolume;
+                _lastObservedMuted = nextMute;
+                AudioEngine.SetMasterVolume(snap.MasterVolume, nextMute);
+                snap.MasterMuted = nextMute;
+                SyncAudioValuesInPlace(snap);
+                if (!IsVisible && _settings.ShowBrieflyOnLevelChange && _osdPopup != null)
+                {
+                    _osdPopup.ShowVolume(_pal, _settings.FlyoutOpacity / 100.0, Strings.Get("MasterVolume"), ResolveActiveDeviceName(), snap.MasterVolume, nextMute);
+                }
+            }
+            else if (hk.Action == "CyclePresets")
+            {
+                if (_settings.Presets == null || _settings.Presets.Count == 0) return;
+                int cur = -1;
+                for (int i = 0; i < _settings.Presets.Count; i++)
+                {
+                    if (string.Equals(_settings.Presets[i].Id, _settings.ActivePresetId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        cur = i;
+                        break;
+                    }
+                }
+                int nextIdx = (cur + 1) % _settings.Presets.Count;
+                AudioPresetItem p = _settings.Presets[nextIdx];
+                ApplyAudioPreset(p, true);
+            }
+            else if (hk.Action == "CycleDevices")
+            {
+                AudioSnapshot curSnap = AudioEngine.GetSnapshot();
+                if (curSnap == null || curSnap.Devices == null || curSnap.Devices.Count == 0) return;
+                int cur = curSnap.Devices.FindIndex(d => d.IsDefault);
+                int nextIdx = (cur + 1) % curSnap.Devices.Count;
+                AudioDeviceItem nextDev = curSnap.Devices[nextIdx];
+                if (nextDev == null || string.IsNullOrEmpty(nextDev.Id)) return;
+
+                _lastSelfVolumeSetUtc = DateTime.UtcNow;
+                AudioEngine.SetDefaultDevice(nextDev.Id);
+                AudioSnapshot fresh = AudioEngine.GetSnapshot();
+                if (fresh != null)
+                {
+                    _lastObservedVol = fresh.MasterVolume;
+                    _lastObservedMuted = fresh.MasterMuted;
+                }
+                RefreshAudioAndRebuild();
+                if (!IsVisible && _settings.ShowBrieflyOnLevelChange && _osdPopup != null)
+                {
+                    int pct = fresh != null ? fresh.MasterVolume : 0;
+                    bool muted = fresh != null && fresh.MasterMuted;
+                    _osdPopup.ShowMode(_pal, _settings.FlyoutOpacity / 100.0, nextDev.Name, Strings.Get("OutputDevices"), pct, muted);
+                }
+            }
+        }
+
+        public void ApplyAudioPreset(AudioPresetItem p, bool showOsd)
+        {
+            if (p == null) return;
+            _settings.ActivePresetId = p.Id;
+            if (p.ApplyVolume)
+            {
+                _lastSelfVolumeSetUtc = DateTime.UtcNow;
+                _lastObservedVol = p.MasterVolume;
+                _lastObservedMuted = false;
+                AudioEngine.SetMasterVolume(p.MasterVolume, false);
+            }
+            string eqName = "";
+            if (!string.IsNullOrEmpty(p.EqProfileId) && _settings.EqProfiles != null)
+            {
+                EqProfile eq = _settings.EqProfiles.Find(x => x.Id == p.EqProfileId);
+                if (eq != null)
+                {
+                    _settings.ActiveEqProfileId = eq.Id;
+                    eqName = eq.Name;
+                    AudioEngine.ApplyEqBands(eq.Bands, _settings.EqualizerEnabled);
+                }
+            }
+            SettingsManager.Save(_settings);
+            UpdateEqChipsVisualState();
+
+            AudioSnapshot snap = AudioEngine.GetSnapshot();
+            _lastObservedVol = snap.MasterVolume;
+            _lastObservedMuted = snap.MasterMuted;
+            SyncAudioValuesInPlace(snap);
+            if (!IsVisible && showOsd && _settings.ShowBrieflyOnLevelChange && _osdPopup != null)
+            {
+                string eqDetail = !string.IsNullOrEmpty(eqName)
+                    ? ("EQ: " + (_settings.EqualizerEnabled ? eqName : Strings.Get("EqStateOff")))
+                    : "";
+                _osdPopup.ShowMode(_pal, _settings.FlyoutOpacity / 100.0, p.Name, eqDetail, snap.MasterVolume, snap.MasterMuted);
+            }
         }
 
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (msg == (int)_showInstanceMessage)
+            if (msg == NativeMethods.WM_HOTKEY)
+            {
+                HotkeyBinding hk;
+                if (_registeredHotkeys.TryGetValue(wParam.ToInt32(), out hk))
+                {
+                    ExecuteHotkey(hk);
+                    handled = true;
+                }
+            }
+            else if (msg == (int)_showInstanceMessage)
             {
                 handled = true;
                 Dispatcher.BeginInvoke(new Action(delegate { ShowFlyout(); }));
@@ -164,11 +528,13 @@ namespace Sesle
 
         private void SetupTrayIcon()
         {
+            _lastTrayLight = IconFactory.IsLightTaskbar();
+            _lastTrayBucket = IconFactory.GetVolumeBucket(_audio != null ? _audio.MasterVolume : 100, _audio != null && _audio.MasterMuted);
             _trayIcon = new Forms.NotifyIcon
             {
-                Text = "Sesle",
+                Text = "Sesle · Tarus",
                 Visible = true,
-                Icon = IconFactory.CreateTrayIcon(IconFactory.IsLightTaskbar())
+                Icon = IconFactory.GetCachedVolumeTrayIcon(_audio != null ? _audio.MasterVolume : 100, _audio != null && _audio.MasterMuted)
             };
             RebuildTrayMenu();
             _trayIcon.MouseClick += delegate(object s, Forms.MouseEventArgs e)
@@ -193,7 +559,7 @@ namespace Sesle
         private void RebuildTrayMenu()
         {
             if (_trayIcon == null) return;
-            _pal = TarusPalette.Create(_settings.Language != null ? _settings.ThemeMode : "system", _settings.AccentColorHex);
+            _pal = TarusPalette.Create(_settings.ThemeMode ?? "system", _settings.AccentColorHex);
             Forms.ContextMenuStrip menu = new Forms.ContextMenuStrip
             {
                 Renderer = new TarusTrayMenuRenderer(_pal),
@@ -204,14 +570,16 @@ namespace Sesle
             openWin.Click += delegate { OpenAppWindow(SesleTab.Mixer); };
 
             Forms.ToolStripMenuItem settingsItem = new Forms.ToolStripMenuItem(Strings.Get("OpenSettings"));
-            settingsItem.Click += delegate { OpenAppWindow(SesleTab.General); };
+            settingsItem.Click += delegate { OpenAppWindow(SesleTab.Presets); };
 
             Forms.ToolStripMenuItem muteItem = new Forms.ToolStripMenuItem(_audio.MasterMuted ? Strings.Get("UnmuteMaster") : Strings.Get("MuteMaster"));
             muteItem.Click += delegate
             {
-                _audio = AudioEngine.GetSnapshot();
-                AudioEngine.SetMasterVolume(_audio.MasterVolume, !_audio.MasterMuted);
-                RefreshAudioAndRebuild();
+                AudioSnapshot snap = AudioEngine.GetSnapshot();
+                bool nextMute = !snap.MasterMuted;
+                AudioEngine.SetMasterVolume(snap.MasterVolume, nextMute);
+                snap.MasterMuted = nextMute;
+                SyncAudioValuesInPlace(snap);
             };
 
             Forms.ToolStripMenuItem refreshItem = new Forms.ToolStripMenuItem(Strings.Get("RefreshTooltip"));
@@ -242,6 +610,8 @@ namespace Sesle
             _pal = TarusPalette.Create(_settings.ThemeMode, _settings.AccentColorHex);
             Resources.MergedDictionaries.Clear();
             Resources.MergedDictionaries.Add(ThemeResources.CreateResourceDictionary(_pal));
+            _sessionRows.Clear();
+            _lastTopologyKey = ComputeTopologyKey(_audio);
 
             Grid root = new Grid { Margin = new Thickness(12) };
             _cardBorder = new Border
@@ -289,7 +659,7 @@ namespace Sesle
                 FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center
             });
-            titleArea.Children.Add(new Border
+            Border modeBadge = new Border
             {
                 CornerRadius = new CornerRadius(4),
                 Background = new SolidColorBrush(Color.FromArgb(40, _pal.Accent.R, _pal.Accent.G, _pal.Accent.B)),
@@ -298,6 +668,7 @@ namespace Sesle
                 Padding = new Thickness(5, 1, 5, 1),
                 Margin = new Thickness(8, 1, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
+                Visibility = (_settings == null || _settings.ShowModeBadge) ? Visibility.Visible : Visibility.Collapsed,
                 Child = new TextBlock
                 {
                     Text = _audio.EqualizerAvailable ? "APO" : "WASAPI",
@@ -306,7 +677,8 @@ namespace Sesle
                     FontSize = 10,
                     FontWeight = FontWeights.Medium
                 }
-            });
+            };
+            titleArea.Children.Add(modeBadge);
             Grid.SetColumn(titleArea, 1);
             header.Children.Add(titleArea);
 
@@ -368,7 +740,7 @@ namespace Sesle
             }
             stack.Children.Add(_devicesSection);
 
-            // 2. Master Volume slider
+            // 2. Master Volume slider + dynamic crisp speaker icon (0/1/2/3 waves)
             _masterSection = new StackPanel { Margin = new Thickness(0, 0, 0, 12), Visibility = _settings.ShowMasterInFlyout ? Visibility.Visible : Visibility.Collapsed };
             Grid mh = new Grid { Margin = new Thickness(0, 0, 0, 4) };
             mh.Children.Add(new TextBlock
@@ -394,9 +766,17 @@ namespace Sesle
             Grid mc = new Grid();
             mc.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             mc.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            _masterIconView = IconFactory.CreateSpeakerView(
+                14,
+                _audio.MasterVolume,
+                _audio.MasterMuted,
+                new SolidColorBrush(_pal.TextPrimary),
+                new SolidColorBrush(_pal.TextMuted));
+
             Button mm = new Button
             {
-                Content = _audio.MasterMuted ? "🔇" : "🔊",
+                Content = _masterIconView,
                 Style = (Style)FindResource("SecondaryActionButton"),
                 Width = 28,
                 Height = 24,
@@ -417,18 +797,25 @@ namespace Sesle
             mm.Click += delegate
             {
                 _audio.MasterMuted = !_audio.MasterMuted;
-                AudioEngine.SetMasterVolume((int)ms.Value, _audio.MasterMuted);
-                mm.Content = _audio.MasterMuted ? "🔇" : "🔊";
-                mv.Text = _audio.MasterMuted ? Strings.Get("Muted") : ((int)ms.Value + "%");
+                int v = (int)ms.Value;
+                _lastSelfVolumeSetUtc = DateTime.UtcNow;
+                _lastObservedVol = v;
+                _lastObservedMuted = _audio.MasterMuted;
+                AudioEngine.SetMasterVolume(v, _audio.MasterMuted);
+                UpdateMasterVisuals(v, _audio.MasterMuted);
                 RebuildTrayMenu();
             };
             ms.ValueChanged += delegate(object s, RoutedPropertyChangedEventArgs<double> e)
             {
+                if (_isUpdatingUi) return;
                 int v = (int)Math.Round(e.NewValue);
+                _lastSelfVolumeSetUtc = DateTime.UtcNow;
+                _lastObservedVol = v;
+                _lastObservedMuted = false;
+                _audio.MasterVolume = v;
                 _audio.MasterMuted = false;
                 AudioEngine.SetMasterVolume(v, false);
-                mv.Text = v + "%";
-                mm.Content = "🔊";
+                UpdateMasterVisuals(v, false);
             };
             _masterSection.PreviewMouseWheel += delegate(object s, MouseWheelEventArgs e)
             {
@@ -490,7 +877,9 @@ namespace Sesle
                 };
                 aslider.ValueChanged += delegate(object s, RoutedPropertyChangedEventArgs<double> e)
                 {
+                    if (_isUpdatingUi) return;
                     int v = (int)Math.Round(e.NewValue);
+                    cs.Volume = v;
                     cs.Muted = false;
                     AudioEngine.SetSessionVolume(cs.Id, v, false);
                     av.Text = v + "%";
@@ -502,6 +891,7 @@ namespace Sesle
                     aslider.Value = Math.Max(0, Math.Min(100, aslider.Value + delta));
                     e.Handled = true;
                 };
+                _sessionRows[cs.Id] = new SessionRowWidgets { SessionId = cs.Id, VolSlider = aslider, ValText = av };
                 row.Children.Add(aslider);
                 _appsSection.Children.Add(row);
             }
@@ -516,18 +906,24 @@ namespace Sesle
             }
             stack.Children.Add(_appsSection);
 
-            // 4. EQ Mode chips
+            // 4. EQ Mode chips + Enable/Disable switch + Custom ("Özel") fast switching
             _eqSection = new StackPanel { Visibility = _settings.ShowEqInFlyout ? Visibility.Visible : Visibility.Collapsed };
-            Grid eqHead = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-            eqHead.Children.Add(new TextBlock
+            Grid eqHead = new Grid { Margin = new Thickness(0, 0, 0, 7) };
+            eqHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            eqHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            eqHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBlock eqTitle = new TextBlock
             {
                 Text = Strings.Get("EqModes"),
                 Foreground = new SolidColorBrush(_pal.TextMuted),
                 FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
-                HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center
-            });
+            };
+            Grid.SetColumn(eqTitle, 0);
+            eqHead.Children.Add(eqTitle);
+
             if (!_audio.EqualizerAvailable)
             {
                 Button apoHintBtn = new Button
@@ -537,41 +933,77 @@ namespace Sesle
                     Height = 20,
                     FontSize = 10,
                     Padding = new Thickness(7, 0, 7, 0),
-                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Margin = new Thickness(0, 0, 8, 0),
                     Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36)),
                     ToolTip = Strings.Get("EqApoMissing")
                 };
                 apoHintBtn.Click += delegate { OpenAppWindow(SesleTab.Equalizer); };
+                Grid.SetColumn(apoHintBtn, 1);
                 eqHead.Children.Add(apoHintBtn);
             }
-            _eqSection.Children.Add(eqHead);
-            WrapPanel eqChips = new WrapPanel();
-            foreach (EqProfile p in _settings.EqProfiles)
+
+            _eqToggleSwitch = new CheckBox
             {
-                EqProfile cp = p;
-                bool active = cp.Id == _settings.ActiveEqProfileId;
-                Button eb = new Button
+                Style = (Style)FindResource("Win11ToggleSwitch"),
+                IsChecked = _settings.EqualizerEnabled,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = Strings.Get("EqEnabledLabel")
+            };
+            _eqToggleSwitch.Click += delegate
+            {
+                _settings.EqualizerEnabled = (_eqToggleSwitch.IsChecked == true);
+                ApplyActiveEqToEngine();
+                SettingsManager.Save(_settings);
+                UpdateEqChipsVisualState();
+            };
+            Grid.SetColumn(_eqToggleSwitch, 2);
+            eqHead.Children.Add(_eqToggleSwitch);
+            _eqSection.Children.Add(eqHead);
+
+            _eqChipsWrap = new StackPanel();
+            _eqChipButtons.Clear();
+            List<EqProfile> eqList = _settings.EqProfiles ?? new List<EqProfile>();
+            const int maxPerRow = 5;
+            for (int r = 0; r < eqList.Count; r += maxPerRow)
+            {
+                int rowCount = Math.Min(maxPerRow, eqList.Count - r);
+                Grid rowGrid = new Grid { Margin = new Thickness(0, 0, 0, (r + maxPerRow < eqList.Count) ? 5 : 0) };
+                for (int c = 0; c < rowCount; c++)
                 {
-                    Content = cp.Name,
-                    Style = (Style)FindResource(active ? "PrimaryBlueButton" : "SecondaryActionButton"),
-                    Height = 25,
-                    FontSize = 11,
-                    Padding = new Thickness(9, 0, 9, 0),
-                    Margin = new Thickness(0, 0, 5, 5)
-                };
-                eb.Click += delegate
-                {
-                    _settings.ActiveEqProfileId = cp.Id;
-                    AudioEngine.ApplyEqBands(cp.Bands);
-                    SettingsManager.Save(_settings);
-                    RebuildUi();
-                };
-                eqChips.Children.Add(eb);
+                    if (c > 0) rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5) });
+                    EqProfile cp = eqList[r + c];
+                    double weight = Math.Max(4.5, (cp.Name ?? "").Length + 3.5);
+                    rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
+
+                    bool active = _settings.EqualizerEnabled && cp.Id == _settings.ActiveEqProfileId;
+                    Button eb = new Button
+                    {
+                        Content = cp.Name,
+                        Style = (Style)FindResource(active ? "PrimaryBlueButton" : "SecondaryActionButton"),
+                        Height = 27,
+                        FontSize = 11,
+                        Padding = new Thickness(4, 0, 4, 0),
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        HorizontalContentAlignment = HorizontalAlignment.Center
+                    };
+                    eb.Click += delegate
+                    {
+                        _settings.EqualizerEnabled = true;
+                        _settings.ActiveEqProfileId = cp.Id;
+                        AudioEngine.ApplyEqBands(cp.Bands, true);
+                        SettingsManager.Save(_settings);
+                        UpdateEqChipsVisualState();
+                    };
+                    _eqChipButtons[cp.Id] = eb;
+                    Grid.SetColumn(eb, c * 2);
+                    rowGrid.Children.Add(eb);
+                }
+                _eqChipsWrap.Children.Add(rowGrid);
             }
-            _eqSection.Children.Add(eqChips);
+            UpdateEqChipsVisualState();
+            _eqSection.Children.Add(_eqChipsWrap);
             stack.Children.Add(_eqSection);
 
-            // Filter overlay menu (anchored top-right inside flyout)
             _filterOverlay = BuildFilterOverlay();
             overlayWrap.Children.Add(stack);
             overlayWrap.Children.Add(_filterOverlay);
@@ -579,6 +1011,30 @@ namespace Sesle
             _cardBorder.Child = overlayWrap;
             root.Children.Add(_cardBorder);
             Content = root;
+        }
+
+        private void ApplyActiveEqToEngine()
+        {
+            if (_settings == null || _settings.EqProfiles == null || _settings.EqProfiles.Count == 0) return;
+            EqProfile eq = _settings.EqProfiles.Find(x => x.Id == _settings.ActiveEqProfileId) ?? _settings.EqProfiles[0];
+            AudioEngine.ApplyEqBands(eq.Bands, _settings.EqualizerEnabled);
+        }
+
+        private void UpdateEqChipsVisualState()
+        {
+            if (_eqToggleSwitch != null)
+            {
+                _eqToggleSwitch.IsChecked = _settings.EqualizerEnabled;
+            }
+            if (_eqChipsWrap != null)
+            {
+                _eqChipsWrap.Opacity = _settings.EqualizerEnabled ? 1.0 : 0.45;
+            }
+            foreach (KeyValuePair<string, Button> kv in _eqChipButtons)
+            {
+                bool active = _settings.EqualizerEnabled && string.Equals(kv.Key, _settings.ActiveEqProfileId, StringComparison.OrdinalIgnoreCase);
+                kv.Value.Style = (Style)FindResource(active ? "PrimaryBlueButton" : "SecondaryActionButton");
+            }
         }
 
         private Border BuildFilterOverlay()
@@ -664,12 +1120,27 @@ namespace Sesle
         public void ShowFlyout()
         {
             _lastShownUtc = DateTime.UtcNow;
-            RefreshAudioAndRebuild();
+            AudioSnapshot latest = AudioEngine.GetSnapshot();
+            string nextTopo = ComputeTopologyKey(latest);
+            _audio = latest;
+
+            Opacity = 0;
+            if (!string.Equals(nextTopo, _lastTopologyKey, StringComparison.Ordinal))
+            {
+                RebuildUi();
+                RebuildTrayMenu();
+            }
+            else
+            {
+                SyncAudioValuesInPlace(latest);
+            }
+
             Show();
             WindowState = WindowState.Normal;
             UpdateLayout();
             PositionNearTray();
-            ThemeResources.AnimateTarusEntry(_cardBorder);
+            Opacity = GetTargetFlyoutOpacity();
+
             try
             {
                 IntPtr hwnd = new WindowInteropHelper(this).Handle;
@@ -685,6 +1156,7 @@ namespace Sesle
             _audio = AudioEngine.GetSnapshot();
             RebuildUi();
             RebuildTrayMenu();
+            UpdateTrayIconForVolume(_audio.MasterVolume, _audio.MasterMuted);
             if (IsVisible && _hasBeenPositioned)
             {
                 UpdateLayout();
@@ -695,33 +1167,62 @@ namespace Sesle
         private void OpenAppWindow(SesleTab tab)
         {
             Hide();
-            if (_appWindow != null && _appWindow.IsVisible)
+            if (_appWindow != null)
             {
-                _appWindow.SyncExternalState(_settings);
-                _appWindow.SelectTab(tab);
-                _appWindow.Activate();
-                return;
+                try
+                {
+                    _appWindow.SyncExternalState(_settings);
+                    _appWindow.SelectTab(tab);
+                    if (_appWindow.WindowState == WindowState.Minimized)
+                    {
+                        _appWindow.WindowState = WindowState.Normal;
+                    }
+                    if (!_appWindow.IsVisible)
+                    {
+                        _appWindow.Show();
+                    }
+                    IntPtr hwnd = new WindowInteropHelper(_appWindow).Handle;
+                    if (hwnd != IntPtr.Zero) NativeMethods.SetForegroundWindow(hwnd);
+                    _appWindow.Activate();
+                    _appWindow.Focus();
+                    return;
+                }
+                catch
+                {
+                    _appWindow = null;
+                }
             }
             _appWindow = new SesleAppWindow(
                 _settings,
                 tab,
-                updated =>
+                delegate(AppSettings updated)
                 {
                     _settings = updated;
                     RebuildUi();
                     RebuildTrayMenu();
+                    RegisterAppHotkeys();
+                    Opacity = GetTargetFlyoutOpacity();
                 },
-                () => RefreshAudioAndRebuild()
+                delegate { RefreshAudioAndRebuild(); }
             );
+            _appWindow.Closed += delegate { _appWindow = null; RegisterAppHotkeys(); };
             _appWindow.Show();
+            _appWindow.WindowState = WindowState.Normal;
+            try
+            {
+                IntPtr hwnd = new WindowInteropHelper(_appWindow).Handle;
+                if (hwnd != IntPtr.Zero) NativeMethods.SetForegroundWindow(hwnd);
+            }
+            catch { }
             _appWindow.Activate();
+            _appWindow.Focus();
         }
 
         private void PositionNearTray()
         {
             try
             {
-                Forms.Screen scr = Forms.Screen.PrimaryScreen;
+                Forms.Screen scr = Forms.Screen.FromPoint(Forms.Cursor.Position);
                 PresentationSource src = PresentationSource.FromVisual(this);
                 double dpiX = (src != null && src.CompositionTarget != null) ? src.CompositionTarget.TransformToDevice.M11 : 1.0;
                 double dpiY = (src != null && src.CompositionTarget != null) ? src.CompositionTarget.TransformToDevice.M22 : 1.0;
@@ -756,6 +1257,8 @@ namespace Sesle
             if (_cleanedUp) return;
             _cleanedUp = true;
             _isClosingForExit = true;
+            if (_liveSyncTimer != null) _liveSyncTimer.Stop();
+            UnregisterAppHotkeys();
             if (_mouseHook != null)
             {
                 _mouseHook.Dispose();
@@ -772,7 +1275,10 @@ namespace Sesle
                 _trayIcon.Dispose();
                 _trayIcon = null;
             }
-            if (_appWindow != null) _appWindow.Close();
+            if (_appWindow != null)
+            {
+                try { _appWindow.Close(); } catch { }
+            }
             Close();
             Application.Current.Shutdown();
         }

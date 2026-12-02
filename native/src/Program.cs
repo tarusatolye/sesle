@@ -111,12 +111,14 @@ namespace Sesle
                 clone.ThemeMode = th;
                 SesleAppWindow win = new SesleAppWindow(clone, SesleTab.Mixer, null, null);
                 win.SelectTab(SesleTab.Mixer);
+                win.SelectTab(SesleTab.Presets);
                 win.SelectTab(SesleTab.Equalizer);
+                win.SelectTab(SesleTab.Hotkeys);
                 win.SelectTab(SesleTab.General);
                 win.SelectTab(SesleTab.About);
                 win.Close();
             }
-            Console.WriteLine("Self-test OK (TrayFlyout + 4 SesleAppWindow tabs + 9 Tarus themes verified) | FlyoutWidth=" + flyout.Width);
+            Console.WriteLine("Self-test OK (TrayFlyout + 6 SesleAppWindow tabs + 9 Tarus themes verified) | FlyoutWidth=" + flyout.Width);
         }
     }
 }

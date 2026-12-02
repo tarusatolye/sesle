@@ -427,7 +427,6 @@ namespace Sesle
 
     <!-- Tarus 6px Slim ScrollBar -->
     <Style TargetType='ScrollBar'>
-        <Setter Property='Width' Value='6'/>
         <Setter Property='Background' Value='Transparent'/>
         <Setter Property='Template'>
             <Setter.Value>
@@ -446,6 +445,14 @@ namespace Sesle
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property='Orientation' Value='Vertical'>
+                <Setter Property='Width' Value='6'/>
+            </Trigger>
+            <Trigger Property='Orientation' Value='Horizontal'>
+                <Setter Property='Height' Value='6'/>
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- Tarus Custom Combobox -->
@@ -529,6 +536,7 @@ namespace Sesle
                                IsOpen='{TemplateBinding IsDropDownOpen}'
                                AllowsTransparency='True'
                                Focusable='False'
+                               SnapsToDevicePixels='True'
                                PopupAnimation='Fade'>
                             <Grid Margin='6'>
                                 <Border Background='{CARD_BG}' CornerRadius='8'>
@@ -536,15 +544,18 @@ namespace Sesle
                                         <DropShadowEffect BlurRadius='12' ShadowDepth='3' Opacity='0.35' Color='#000000'/>
                                     </Border.Effect>
                                 </Border>
-                                <Border MinWidth='{TemplateBinding ActualWidth}'
-                                        MaxHeight='220'
+                                <Border MinWidth='{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}'
+                                        MaxHeight='340'
                                         Background='{CARD_BG}'
                                         BorderBrush='{CTRL_BORDER}'
                                         BorderThickness='1'
                                         CornerRadius='8'
                                         Padding='0,4'>
-                                    <ScrollViewer VerticalScrollBarVisibility='Auto'>
-                                        <ItemsPresenter/>
+                                    <ScrollViewer VerticalScrollBarVisibility='Auto'
+                                                  HorizontalScrollBarVisibility='Disabled'
+                                                  CanContentScroll='True'
+                                                  SnapsToDevicePixels='True'>
+                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation='Contained'/>
                                     </ScrollViewer>
                                 </Border>
                             </Grid>

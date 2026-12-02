@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
@@ -13,7 +15,9 @@ namespace Sesle
     internal enum SesleTab
     {
         Mixer,
+        Presets,
         Equalizer,
+        Hotkeys,
         General,
         About
     }
@@ -27,6 +31,7 @@ namespace Sesle
         private AudioSnapshot _audio;
         private TarusPalette _pal;
         private SesleTab _activeTab = SesleTab.Mixer;
+        private string _generalSubTab = "behavior"; // behavior | appearance
 
         private Border _windowCard;
         private ScrollViewer _contentScroll;
@@ -36,12 +41,36 @@ namespace Sesle
         private readonly Dictionary<SesleTab, TextBlock> _navLabels = new Dictionary<SesleTab, TextBlock>();
         private readonly Dictionary<SesleTab, Path> _navIcons = new Dictionary<SesleTab, Path>();
 
+        // Hotkey capture state
+        private int _recordingHotkeyIdx = -1;
+        private int _expandedHotkeyIdx = -1;
+        private bool _confirmingHotkeyReset = false;
+        public bool IsRecordingHotkey { get { return _recordingHotkeyIdx >= 0; } }
+
+        // Audio Test Playback state (built-in synth loop + local audio track)
+        private System.Media.SoundPlayer _synthPlayer;
+        private System.IO.MemoryStream _synthStream;
+        private bool _isSynthPlaying = false;
+        private readonly MediaPlayer _mediaPlayer = new MediaPlayer();
+        private bool _isLocalPlaying = false;
+        private bool _hasLoadedLocalTrack = false;
+        private TextBlock _testStatusText;
+        private Button _builtinPlayBtn;
+        private Button _localPlayPauseBtn;
+
         private static readonly string[] EqFreqLabels = { "31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k" };
+
+        private static readonly string[] AccentSwatches = new string[]
+        {
+            "", "#2F6FEB", "#287B52", "#059669", "#EA580C", "#D946EF", "#B45309"
+        };
 
         private static readonly Dictionary<SesleTab, string> NavIconPaths = new Dictionary<SesleTab, string>
         {
             { SesleTab.Mixer, "M2,6 L5,6 L9,3 L9,13 L5,10 L2,10 Z M11.5,5.5 A3.5,3.5 0 0 1 11.5,10.5 M13.5,3.5 A6,6 0 0 1 13.5,12.5" },
+            { SesleTab.Presets, "M2.5,4 A1.5,1.5 0 1 0 5.5,4 A1.5,1.5 0 1 0 2.5,4 M7,4 L14,4 M2.5,8 A1.5,1.5 0 1 0 5.5,8 A1.5,1.5 0 1 0 2.5,8 M7,8 L14,8 M2.5,12 A1.5,1.5 0 1 0 5.5,12 A1.5,1.5 0 1 0 2.5,12 M7,12 L14,12" },
             { SesleTab.Equalizer, "M3,3 L3,13 M8,3 L8,13 M13,3 L13,13 M1.5,7 L4.5,7 M6.5,10 L9.5,10 M11.5,5 L14.5,5" },
+            { SesleTab.Hotkeys, "M2,4 L14,4 L14,12 L2,12 Z M4.5,6.8 L6.5,6.8 M8,6.8 L10,6.8 M11.2,6.8 L11.8,6.8 M5,9.5 L11,9.5" },
             { SesleTab.General, "M2,4.5 L14,4.5 M2,8.5 L14,8.5 M2,12.5 L14,12.5 M5,3 L5,6 M11,7 L11,10 M7,11 L7,14" },
             { SesleTab.About, "M8,2 A6,6 0 1 0 8.01,2 Z M8,7 L8,11.5 M8,4.6 L8,5.4" }
         };
@@ -68,17 +97,72 @@ namespace Sesle
             SnapsToDevicePixels = true;
             Icon = IconFactory.CreateWpfAppIcon(128);
 
-            PreviewKeyDown += delegate(object s, KeyEventArgs e)
+            _mediaPlayer.MediaEnded += delegate
             {
-                if (e.Key == Key.Escape)
+                try
                 {
-                    Close();
-                    e.Handled = true;
+                    _mediaPlayer.Position = TimeSpan.Zero;
+                    _mediaPlayer.Play();
                 }
+                catch { }
             };
 
+            PreviewKeyDown += OnWindowPreviewKeyDown;
+            Closing += delegate { StopAllTestAudio(); };
+
             RebuildThemeAndShell(true);
-            Loaded += delegate { ThemeResources.AnimateTarusEntry(_windowCard); };
+        }
+
+        private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (_recordingHotkeyIdx >= 0 && _draft.Hotkeys != null && _recordingHotkeyIdx < _draft.Hotkeys.Count)
+            {
+                Key key = (e.Key == Key.System) ? e.SystemKey : e.Key;
+                if (key == Key.LeftCtrl || key == Key.RightCtrl ||
+                    key == Key.LeftAlt || key == Key.RightAlt ||
+                    key == Key.LeftShift || key == Key.RightShift ||
+                    key == Key.LWin || key == Key.RWin)
+                {
+                    e.Handled = true;
+                    return;
+                }
+
+                if (key == Key.Escape)
+                {
+                    _recordingHotkeyIdx = -1;
+                    RenderActiveTab();
+                    e.Handled = true;
+                    return;
+                }
+
+                HotkeyBinding hk = _draft.Hotkeys[_recordingHotkeyIdx];
+                if (key == Key.Back || key == Key.Delete)
+                {
+                    hk.VirtualKey = 0;
+                    hk.Ctrl = false;
+                    hk.Alt = false;
+                    hk.Shift = false;
+                }
+                else
+                {
+                    hk.VirtualKey = (uint)KeyInterop.VirtualKeyFromKey(key);
+                    hk.Ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+                    hk.Alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+                    hk.Shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+                    hk.Enabled = true;
+                }
+                _recordingHotkeyIdx = -1;
+                Commit();
+                RenderActiveTab();
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.Escape)
+            {
+                Close();
+                e.Handled = true;
+            }
         }
 
         public void SyncExternalState(AppSettings settings)
@@ -101,27 +185,16 @@ namespace Sesle
 
         private void RebuildThemeAndShell(bool preserveTab)
         {
-            SesleTab prevTab = _activeTab;
-            double savedLeft = Left;
-            double savedTop = Top;
-            bool hadPos = IsLoaded;
-
+            SesleTab tab = preserveTab ? _activeTab : SesleTab.Mixer;
             _pal = TarusPalette.Create(_draft.ThemeMode, _draft.AccentColorHex);
             Resources.MergedDictionaries.Clear();
             Resources.MergedDictionaries.Add(ThemeResources.CreateResourceDictionary(_pal));
-
             _navButtons.Clear();
             _navLabels.Clear();
             _navIcons.Clear();
-
+            Title = "Sesle · " + Strings.Get("Settings");
             BuildShell();
-
-            if (hadPos)
-            {
-                Left = savedLeft;
-                Top = savedTop;
-            }
-            SelectTab(preserveTab ? prevTab : SesleTab.Mixer);
+            SelectTab(tab);
         }
 
         private void BuildShell()
@@ -225,6 +298,7 @@ namespace Sesle
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(184) });
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
+            // Sidebar matching Parla SettingsWindow (top nav + dividers + bottom-pinned About)
             Border sidebar = new Border
             {
                 Background = new SolidColorBrush(_pal.SidebarBg),
@@ -234,24 +308,45 @@ namespace Sesle
                 Padding = new Thickness(10, 14, 10, 14)
             };
 
+            Grid sideGrid = new Grid();
+            sideGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            sideGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
             StackPanel navStack = new StackPanel();
             AddNavItem(navStack, SesleTab.Mixer, Strings.Get("TabMixer"));
+            AddNavItem(navStack, SesleTab.Presets, Strings.Get("TabPresets"));
             AddNavItem(navStack, SesleTab.Equalizer, Strings.Get("TabEq"));
+            navStack.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(_pal.Divider), Margin = new Thickness(6, 8, 6, 8) });
+            AddNavItem(navStack, SesleTab.Hotkeys, Strings.Get("TabHotkeys"));
+            navStack.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(_pal.Divider), Margin = new Thickness(6, 8, 6, 8) });
             AddNavItem(navStack, SesleTab.General, Strings.Get("TabGeneral"));
-            AddNavItem(navStack, SesleTab.About, Strings.Get("TabAbout"));
-            sidebar.Child = navStack;
+            Grid.SetRow(navStack, 0);
+            sideGrid.Children.Add(navStack);
+
+            StackPanel bottomNav = new StackPanel();
+            bottomNav.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(_pal.Divider), Margin = new Thickness(6, 8, 6, 8) });
+            AddNavItem(bottomNav, SesleTab.About, Strings.Get("TabAbout"));
+            Grid.SetRow(bottomNav, 1);
+            sideGrid.Children.Add(bottomNav);
+
+            sidebar.Child = sideGrid;
             Grid.SetColumn(sidebar, 0);
             body.Children.Add(sidebar);
 
             Border contentFrame = new Border
             {
+                Margin = new Thickness(14, 12, 14, 14),
+                CornerRadius = new CornerRadius(10),
                 Background = new SolidColorBrush(_pal.ContentBg),
-                CornerRadius = new CornerRadius(0, 0, 11, 0)
+                BorderBrush = new SolidColorBrush(_pal.CardBorder),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(16, 14, 10, 14)
             };
             _contentScroll = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Padding = new Thickness(20, 16, 20, 20)
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Padding = new Thickness(0, 0, 8, 0)
             };
             _contentStack = new StackPanel();
             _contentScroll.Content = _contentStack;
@@ -270,7 +365,7 @@ namespace Sesle
 
         private Button CreateVectorHeaderButton(string data)
         {
-            Button b = new Button
+            return new Button
             {
                 Width = 28,
                 Height = 28,
@@ -287,7 +382,6 @@ namespace Sesle
                     Stretch = Stretch.Uniform
                 }
             };
-            return b;
         }
 
         private void AddNavItem(StackPanel parent, SesleTab tab, string label)
@@ -327,6 +421,7 @@ namespace Sesle
                 BorderThickness = new Thickness(0),
                 Tag = tab
             };
+
             ControlTemplate tmpl = new ControlTemplate(typeof(Button));
             FrameworkElementFactory bf = new FrameworkElementFactory(typeof(Border));
             bf.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
@@ -348,13 +443,19 @@ namespace Sesle
 
         public void SelectTab(SesleTab tab)
         {
+            if (tab != SesleTab.Hotkeys)
+            {
+                _recordingHotkeyIdx = -1;
+                _confirmingHotkeyReset = false;
+            }
             _activeTab = tab;
             foreach (KeyValuePair<SesleTab, Button> kv in _navButtons)
             {
                 bool active = kv.Key == tab;
-                kv.Value.Background = active ? new SolidColorBrush(_pal.NavSelectedBg) : Brushes.Transparent;
-                _navLabels[kv.Key].Foreground = new SolidColorBrush(active ? _pal.TextWhite : _pal.TextSecondary);
-                _navIcons[kv.Key].Stroke = new SolidColorBrush(active ? _pal.Accent : _pal.TextMuted);
+                kv.Value.Background = active ? new SolidColorBrush(_pal.Accent) : Brushes.Transparent;
+                _navLabels[kv.Key].Foreground = active ? Brushes.White : new SolidColorBrush(_pal.TextSecondary);
+                _navLabels[kv.Key].FontWeight = active ? FontWeights.Medium : FontWeights.Normal;
+                _navIcons[kv.Key].Stroke = active ? Brushes.White : new SolidColorBrush(_pal.TextMuted);
             }
             RenderActiveTab();
         }
@@ -364,18 +465,12 @@ namespace Sesle
             _contentStack.Children.Clear();
             switch (_activeTab)
             {
-                case SesleTab.Mixer:
-                    RenderMixerTab();
-                    break;
-                case SesleTab.Equalizer:
-                    RenderEqTab();
-                    break;
-                case SesleTab.General:
-                    RenderGeneralTab();
-                    break;
-                case SesleTab.About:
-                    RenderAboutTab();
-                    break;
+                case SesleTab.Mixer: RenderMixerTab(); break;
+                case SesleTab.Presets: RenderPresetsTab(); break;
+                case SesleTab.Equalizer: RenderEqTab(); break;
+                case SesleTab.Hotkeys: RenderHotkeysTab(); break;
+                case SesleTab.General: RenderGeneralTab(); break;
+                case SesleTab.About: RenderAboutTab(); break;
             }
         }
 
@@ -393,22 +488,55 @@ namespace Sesle
             };
         }
 
-        private TextBlock MakeHeading(string text)
+        private UIElement MakeTabHeader(string title, string subtitle)
         {
-            return new TextBlock
+            StackPanel sp = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+            sp.Children.Add(new TextBlock
             {
-                Text = text,
+                Text = title,
                 Foreground = new SolidColorBrush(_pal.TextWhite),
-                FontSize = 15,
-                FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 0, 0, 12)
-            };
+                FontSize = 18,
+                FontWeight = FontWeights.SemiBold
+            });
+            if (!string.IsNullOrEmpty(subtitle))
+            {
+                sp.Children.Add(new TextBlock
+                {
+                    Text = subtitle,
+                    Foreground = new SolidColorBrush(_pal.TextMuted),
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 3, 0, 0)
+                });
+            }
+            return sp;
+        }
+
+        private Viewbox CreateDynamicSpeakerIcon(int volume, bool muted)
+        {
+            return IconFactory.CreateSpeakerView(
+                14,
+                volume,
+                muted,
+                new SolidColorBrush(_pal.TextPrimary),
+                new SolidColorBrush(_pal.TextMuted));
+        }
+
+        private void UpdateSpeakerIconVisual(Viewbox icon, int volume, bool muted)
+        {
+            if (icon == null) return;
+            IconFactory.UpdateSpeakerView(
+                icon,
+                volume,
+                muted,
+                new SolidColorBrush(_pal.TextPrimary),
+                new SolidColorBrush(_pal.TextMuted));
         }
 
         private void RenderMixerTab()
         {
             _audio = AudioEngine.GetSnapshot();
-            _contentStack.Children.Add(MakeHeading(Strings.Get("TabMixer")));
+            _contentStack.Children.Add(MakeTabHeader(Strings.Get("TabMixer"), null));
 
             // Master volume card
             StackPanel masterStack = new StackPanel();
@@ -437,13 +565,16 @@ namespace Sesle
             mCtrl.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             mCtrl.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
+            Viewbox masterSpeaker = CreateDynamicSpeakerIcon(_audio.MasterVolume, _audio.MasterMuted);
             Button muteBtn = new Button
             {
-                Content = _audio.MasterMuted ? Strings.Get("UnmuteMaster") : Strings.Get("MuteMaster"),
+                Content = masterSpeaker,
                 Style = (Style)FindResource("SecondaryActionButton"),
+                Width = 34,
                 Height = 28,
-                Padding = new Thickness(10, 0, 10, 0),
-                Margin = new Thickness(0, 0, 10, 0)
+                Padding = new Thickness(0),
+                Margin = new Thickness(0, 0, 10, 0),
+                ToolTip = _audio.MasterMuted ? Strings.Get("UnmuteMaster") : Strings.Get("MuteMaster")
             };
             Slider masterSlider = new Slider
             {
@@ -453,23 +584,25 @@ namespace Sesle
                 Style = (Style)FindResource("BlueSliderStyle"),
                 VerticalAlignment = VerticalAlignment.Center
             };
-            bool syncing = false;
             muteBtn.Click += delegate
             {
                 _audio.MasterMuted = !_audio.MasterMuted;
-                AudioEngine.SetMasterVolume((int)masterSlider.Value, _audio.MasterMuted);
-                muteBtn.Content = _audio.MasterMuted ? Strings.Get("UnmuteMaster") : Strings.Get("MuteMaster");
-                mVal.Text = _audio.MasterMuted ? Strings.Get("Muted") : ((int)masterSlider.Value + "%");
+                int v = (int)Math.Round(masterSlider.Value);
+                AudioEngine.SetMasterVolume(v, _audio.MasterMuted);
+                UpdateSpeakerIconVisual(masterSpeaker, v, _audio.MasterMuted);
+                mVal.Text = _audio.MasterMuted ? Strings.Get("Muted") : (v + "%");
+                muteBtn.ToolTip = _audio.MasterMuted ? Strings.Get("UnmuteMaster") : Strings.Get("MuteMaster");
                 if (_onRefreshAudio != null) _onRefreshAudio();
             };
             masterSlider.ValueChanged += delegate(object s, RoutedPropertyChangedEventArgs<double> e)
             {
-                if (syncing) return;
                 int v = (int)Math.Round(e.NewValue);
+                _audio.MasterVolume = v;
                 _audio.MasterMuted = false;
                 AudioEngine.SetMasterVolume(v, false);
+                UpdateSpeakerIconVisual(masterSpeaker, v, false);
                 mVal.Text = v + "%";
-                muteBtn.Content = Strings.Get("MuteMaster");
+                muteBtn.ToolTip = Strings.Get("MuteMaster");
             };
             masterSlider.PreviewMouseWheel += delegate(object s, MouseWheelEventArgs e)
             {
@@ -583,9 +716,11 @@ namespace Sesle
                     Grid sc = new Grid();
                     sc.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                     sc.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                    Viewbox sessSpeaker = CreateDynamicSpeakerIcon(cs.Volume, cs.Muted);
                     Button sm = new Button
                     {
-                        Content = cs.Muted ? "🔇" : "🔊",
+                        Content = sessSpeaker,
                         Style = (Style)FindResource("SecondaryActionButton"),
                         Width = 30,
                         Height = 24,
@@ -603,9 +738,10 @@ namespace Sesle
                     sm.Click += delegate
                     {
                         cs.Muted = !cs.Muted;
-                        AudioEngine.SetSessionVolume(cs.Id, (int)ss.Value, cs.Muted);
-                        sm.Content = cs.Muted ? "🔇" : "🔊";
-                        sv.Text = cs.Muted ? Strings.Get("Muted") : ((int)ss.Value + "%");
+                        int v = (int)Math.Round(ss.Value);
+                        AudioEngine.SetSessionVolume(cs.Id, v, cs.Muted);
+                        UpdateSpeakerIconVisual(sessSpeaker, v, cs.Muted);
+                        sv.Text = cs.Muted ? Strings.Get("Muted") : (v + "%");
                         if (_onRefreshAudio != null) _onRefreshAudio();
                     };
                     ss.ValueChanged += delegate(object s, RoutedPropertyChangedEventArgs<double> e)
@@ -613,8 +749,8 @@ namespace Sesle
                         int v = (int)Math.Round(e.NewValue);
                         cs.Muted = false;
                         AudioEngine.SetSessionVolume(cs.Id, v, false);
+                        UpdateSpeakerIconVisual(sessSpeaker, v, false);
                         sv.Text = v + "%";
-                        sm.Content = "🔊";
                     };
                     ss.PreviewMouseWheel += delegate(object s, MouseWheelEventArgs e)
                     {
@@ -633,34 +769,527 @@ namespace Sesle
             _contentStack.Children.Add(MakeCard(appStack));
         }
 
+        private void RenderPresetsTab()
+        {
+            _contentStack.Children.Add(MakeTabHeader(Strings.Get("TabPresets"), Strings.Get("PresetsSubtitle")));
+
+            // Audio Test & Local Track Preview Card
+            _contentStack.Children.Add(BuildAudioTestCard());
+
+            Grid topBar = new Grid { Margin = new Thickness(0, 4, 0, 12) };
+            topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            Button resetDefaultsBtn = new Button
+            {
+                Style = (Style)FindResource("SecondaryActionButton"),
+                Content = Strings.Get("ResetPresetsDefaults"),
+                Padding = new Thickness(12, 0, 12, 0),
+                Height = 32
+            };
+            resetDefaultsBtn.Click += delegate
+            {
+                _draft.Presets = SettingsManager.CreateDefaultPresets();
+                _draft.ActivePresetId = _draft.Presets.Count > 0 ? _draft.Presets[0].Id : "balanced";
+                Commit();
+                RenderActiveTab();
+            };
+            Grid.SetColumn(resetDefaultsBtn, 0);
+            topBar.Children.Add(resetDefaultsBtn);
+
+            Button addBtn = new Button
+            {
+                Style = (Style)FindResource("PrimaryBlueButton"),
+                Content = Strings.Get("AddPreset"),
+                Padding = new Thickness(14, 0, 14, 0),
+                Height = 32
+            };
+            addBtn.Click += delegate
+            {
+                if (_draft.Presets == null) _draft.Presets = new List<AudioPresetItem>();
+                _draft.Presets.Add(new AudioPresetItem
+                {
+                    Id = "preset_" + Guid.NewGuid().ToString("N").Substring(0, 6),
+                    Name = Strings.Get("TabPresets") + " " + (_draft.Presets.Count + 1),
+                    MasterVolume = 60,
+                    ApplyVolume = true,
+                    EqProfileId = "flat"
+                });
+                Commit();
+                RenderActiveTab();
+            };
+            Grid.SetColumn(addBtn, 2);
+            topBar.Children.Add(addBtn);
+            _contentStack.Children.Add(topBar);
+
+            if (_draft.Presets != null)
+            {
+                for (int i = 0; i < _draft.Presets.Count; i++)
+                {
+                    _contentStack.Children.Add(BuildPresetCard(_draft.Presets[i]));
+                }
+            }
+        }
+
+        private Border BuildAudioTestCard()
+        {
+            StackPanel sp = new StackPanel();
+            sp.Children.Add(new TextBlock
+            {
+                Text = Strings.Get("AudioTestTitle"),
+                Foreground = new SolidColorBrush(_pal.TextWhite),
+                FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 0, 10)
+            });
+
+            string initTrackText = GetCurrentTestTrackLabel();
+            _testStatusText = new TextBlock
+            {
+                Text = initTrackText,
+                Foreground = new SolidColorBrush(_pal.LinkBlue),
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap,
+                Visibility = string.IsNullOrEmpty(initTrackText) ? Visibility.Collapsed : Visibility.Visible,
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+            sp.Children.Add(_testStatusText);
+
+            WrapPanel btnRow = new WrapPanel();
+            _builtinPlayBtn = new Button
+            {
+                Style = (Style)FindResource(_isSynthPlaying ? "PrimaryBlueButton" : "SecondaryActionButton"),
+                Content = _isSynthPlaying ? Strings.Get("AudioTestBuiltinStop") : Strings.Get("AudioTestBuiltinPlay"),
+                Height = 30,
+                Padding = new Thickness(12, 0, 12, 0),
+                Margin = new Thickness(0, 0, 8, 6)
+            };
+            _builtinPlayBtn.Click += delegate { ToggleBuiltInTestLoop(); };
+            btnRow.Children.Add(_builtinPlayBtn);
+
+            Button ytBtn = new Button
+            {
+                Style = (Style)FindResource("SecondaryActionButton"),
+                Content = Strings.Get("AudioTestYouTubePlay"),
+                Height = 30,
+                Padding = new Thickness(12, 0, 12, 0),
+                Margin = new Thickness(0, 0, 8, 6)
+            };
+            ytBtn.Click += delegate
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo("https://www.youtube.com/watch?v=3jTjBt0Enyw&list=RD3jTjBt0Enyw&start_radio=1") { UseShellExecute = true });
+                }
+                catch { }
+            };
+            btnRow.Children.Add(ytBtn);
+
+            Button pickBtn = new Button
+            {
+                Style = (Style)FindResource("SecondaryActionButton"),
+                Content = Strings.Get("AudioTestPickFile"),
+                Height = 30,
+                Padding = new Thickness(12, 0, 12, 0),
+                Margin = new Thickness(0, 0, 8, 6)
+            };
+            pickBtn.Click += delegate { PickAndPlayLocalTrack(); };
+            btnRow.Children.Add(pickBtn);
+
+            _localPlayPauseBtn = new Button
+            {
+                Style = (Style)FindResource(_isLocalPlaying ? "PrimaryBlueButton" : "SecondaryActionButton"),
+                Content = _isLocalPlaying ? Strings.Get("AudioTestStop") : Strings.Get("AudioTestPlay"),
+                Height = 30,
+                Padding = new Thickness(12, 0, 12, 0),
+                Margin = new Thickness(0, 0, 0, 6),
+                IsEnabled = !string.IsNullOrEmpty(_draft.TestAudioFilePath) && System.IO.File.Exists(_draft.TestAudioFilePath)
+            };
+            _localPlayPauseBtn.Click += delegate { ToggleLocalTrackPlayStop(); };
+            btnRow.Children.Add(_localPlayPauseBtn);
+
+            sp.Children.Add(btnRow);
+            return MakeCard(sp);
+        }
+
+        private string GetCurrentTestTrackLabel()
+        {
+            if (_isSynthPlaying) return Strings.Get("AudioTestPlayingBuiltin");
+            if (!string.IsNullOrEmpty(_draft.TestAudioFilePath) && System.IO.File.Exists(_draft.TestAudioFilePath))
+            {
+                return (_isLocalPlaying ? "▶ " : "⏸ ") + System.IO.Path.GetFileName(_draft.TestAudioFilePath);
+            }
+            return "";
+        }
+
+        private void ToggleBuiltInTestLoop()
+        {
+            if (_isSynthPlaying)
+            {
+                StopBuiltInSynth();
+                RefreshAudioTestButtons();
+                return;
+            }
+            StopLocalTrack();
+            try
+            {
+                _synthStream = GenerateReferenceTestWavStream();
+                _synthPlayer = new System.Media.SoundPlayer(_synthStream);
+                _synthPlayer.PlayLooping();
+                _isSynthPlaying = true;
+            }
+            catch
+            {
+                _isSynthPlaying = false;
+            }
+            RefreshAudioTestButtons();
+        }
+
+        private void PickAndPlayLocalTrack()
+        {
+            Microsoft.Win32.OpenFileDialog dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = "Audio Files|*.mp3;*.wav;*.flac;*.m4a;*.aac;*.wma;*.ogg|All Files|*.*"
+            };
+            if (dlg.ShowDialog() == true)
+            {
+                _draft.TestAudioFilePath = dlg.FileName;
+                Commit();
+                StopBuiltInSynth();
+                try
+                {
+                    _mediaPlayer.Open(new Uri(dlg.FileName));
+                    _mediaPlayer.Play();
+                    _hasLoadedLocalTrack = true;
+                    _isLocalPlaying = true;
+                }
+                catch { _isLocalPlaying = false; }
+                RefreshAudioTestButtons();
+            }
+        }
+
+        private void ToggleLocalTrackPlayStop()
+        {
+            if (_isLocalPlaying)
+            {
+                StopLocalTrack();
+                RefreshAudioTestButtons();
+                return;
+            }
+            if (string.IsNullOrEmpty(_draft.TestAudioFilePath) || !System.IO.File.Exists(_draft.TestAudioFilePath)) return;
+            StopBuiltInSynth();
+            try
+            {
+                if (!_hasLoadedLocalTrack)
+                {
+                    _mediaPlayer.Open(new Uri(_draft.TestAudioFilePath));
+                    _hasLoadedLocalTrack = true;
+                }
+                _mediaPlayer.Play();
+                _isLocalPlaying = true;
+            }
+            catch { _isLocalPlaying = false; }
+            RefreshAudioTestButtons();
+        }
+
+        private void StopBuiltInSynth()
+        {
+            _isSynthPlaying = false;
+            try
+            {
+                if (_synthPlayer != null) { _synthPlayer.Stop(); _synthPlayer.Dispose(); _synthPlayer = null; }
+                if (_synthStream != null) { _synthStream.Dispose(); _synthStream = null; }
+            }
+            catch { }
+        }
+
+        private void StopLocalTrack()
+        {
+            _isLocalPlaying = false;
+            try { _mediaPlayer.Stop(); _hasLoadedLocalTrack = false; } catch { }
+        }
+
+        private void StopAllTestAudio()
+        {
+            StopBuiltInSynth();
+            StopLocalTrack();
+        }
+
+        private void RefreshAudioTestButtons()
+        {
+            if (_testStatusText != null)
+            {
+                string txt = GetCurrentTestTrackLabel();
+                _testStatusText.Text = txt;
+                _testStatusText.Visibility = string.IsNullOrEmpty(txt) ? Visibility.Collapsed : Visibility.Visible;
+            }
+            if (_builtinPlayBtn != null)
+            {
+                _builtinPlayBtn.Content = _isSynthPlaying ? Strings.Get("AudioTestBuiltinStop") : Strings.Get("AudioTestBuiltinPlay");
+                _builtinPlayBtn.Style = (Style)FindResource(_isSynthPlaying ? "PrimaryBlueButton" : "SecondaryActionButton");
+            }
+            if (_localPlayPauseBtn != null)
+            {
+                _localPlayPauseBtn.Content = _isLocalPlaying ? Strings.Get("AudioTestStop") : Strings.Get("AudioTestPlay");
+                _localPlayPauseBtn.Style = (Style)FindResource(_isLocalPlaying ? "PrimaryBlueButton" : "SecondaryActionButton");
+                _localPlayPauseBtn.IsEnabled = !string.IsNullOrEmpty(_draft.TestAudioFilePath) && System.IO.File.Exists(_draft.TestAudioFilePath);
+            }
+        }
+
+        /// <summary>
+        /// Synthesizes a smooth 4-second stereo 44.1kHz WAV loop (sub-bass groove + warm pad + bright chimes)
+        /// for testing volume and 10-band EQ changes with zero copyright restrictions.
+        /// </summary>
+        private static System.IO.MemoryStream GenerateReferenceTestWavStream()
+        {
+            const int sampleRate = 44100;
+            const int durationSec = 4;
+            int totalSamples = sampleRate * durationSec;
+            int dataBytes = totalSamples * 4; // 16-bit stereo
+
+            System.IO.MemoryStream ms = new System.IO.MemoryStream(44 + dataBytes);
+            System.IO.BinaryWriter bw = new System.IO.BinaryWriter(ms, System.Text.Encoding.ASCII, true);
+            bw.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));
+            bw.Write(36 + dataBytes);
+            bw.Write(System.Text.Encoding.ASCII.GetBytes("WAVE"));
+            bw.Write(System.Text.Encoding.ASCII.GetBytes("fmt "));
+            bw.Write(16);
+            bw.Write((short)1);
+            bw.Write((short)2);
+            bw.Write(sampleRate);
+            bw.Write(sampleRate * 4);
+            bw.Write((short)4);
+            bw.Write((short)16);
+            bw.Write(System.Text.Encoding.ASCII.GetBytes("data"));
+            bw.Write(dataBytes);
+
+            double[] bassFreqs = { 55.0, 55.0, 65.41, 49.0 };
+            for (int i = 0; i < totalSamples; i++)
+            {
+                double t = (double)i / sampleRate;
+                int beat = Math.Min(3, (int)t);
+                double beatPhase = t - beat;
+                double env = Math.Min(1.0, beatPhase * 28.0) * Math.Exp(-beatPhase * 1.4);
+
+                double bassFreq = bassFreqs[beat];
+                double sub = 0.32 * Math.Sin(2.0 * Math.PI * bassFreq * t) * (0.65 + 0.35 * env);
+                double pad = 0.14 * Math.Sin(2.0 * Math.PI * 220.0 * t)
+                           + 0.12 * Math.Sin(2.0 * Math.PI * 277.18 * t)
+                           + 0.10 * Math.Sin(2.0 * Math.PI * 329.63 * t);
+                double air = 0.08 * Math.Sin(2.0 * Math.PI * 880.0 * t) * env
+                           + 0.04 * Math.Sin(2.0 * Math.PI * 3520.0 * t) * env;
+
+                double left = Math.Max(-0.95, Math.Min(0.95, sub + pad * 0.9 + air * 1.1));
+                double right = Math.Max(-0.95, Math.Min(0.95, sub + pad * 1.1 + air * 0.9));
+
+                bw.Write((short)(left * 28000));
+                bw.Write((short)(right * 28000));
+            }
+            bw.Flush();
+            bw.Dispose();
+            ms.Position = 0;
+            return ms;
+        }
+
+        private Border BuildPresetCard(AudioPresetItem preset)
+        {
+            StackPanel sp = new StackPanel();
+            Grid top = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBox nameBox = new TextBox
+            {
+                Text = preset.Name,
+                Style = (Style)FindResource("DarkTextBox"),
+                Height = 30,
+                Margin = new Thickness(0, 0, 10, 0)
+            };
+            nameBox.TextChanged += delegate { preset.Name = nameBox.Text; Commit(); };
+            Grid.SetColumn(nameBox, 0);
+            top.Children.Add(nameBox);
+
+            StackPanel actions = new StackPanel { Orientation = Orientation.Horizontal };
+            bool isActive = string.Equals(_draft.ActivePresetId, preset.Id, StringComparison.OrdinalIgnoreCase);
+            Button applyBtn = new Button
+            {
+                Style = (Style)FindResource(isActive ? "PrimaryBlueButton" : "SecondaryActionButton"),
+                Content = Strings.Get("ApplyNow"),
+                Height = 30,
+                Padding = new Thickness(12, 0, 12, 0),
+                Margin = new Thickness(0, 0, 6, 0)
+            };
+            applyBtn.Click += delegate
+            {
+                _draft.ActivePresetId = preset.Id;
+                if (preset.ApplyVolume) AudioEngine.SetMasterVolume(preset.MasterVolume, false);
+                if (!string.IsNullOrEmpty(preset.EqProfileId) && _draft.EqProfiles != null)
+                {
+                    EqProfile eq = _draft.EqProfiles.Find(x => x.Id == preset.EqProfileId);
+                    if (eq != null)
+                    {
+                        _draft.ActiveEqProfileId = eq.Id;
+                        AudioEngine.ApplyEqBands(eq.Bands);
+                    }
+                }
+                Commit();
+                RenderActiveTab();
+                if (_onRefreshAudio != null) _onRefreshAudio();
+            };
+            actions.Children.Add(applyBtn);
+
+            if (_draft.Presets.Count > 1)
+            {
+                Button delBtn = new Button
+                {
+                    Style = (Style)FindResource("SecondaryActionButton"),
+                    Content = Strings.Get("Delete"),
+                    Height = 30,
+                    Padding = new Thickness(10, 0, 10, 0)
+                };
+                delBtn.Click += delegate
+                {
+                    _draft.Presets.Remove(preset);
+                    Commit();
+                    RenderActiveTab();
+                };
+                actions.Children.Add(delBtn);
+            }
+            Grid.SetColumn(actions, 1);
+            top.Children.Add(actions);
+            sp.Children.Add(top);
+
+            Grid opts = new Grid();
+            opts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
+            opts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+            opts.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            StackPanel volCol = new StackPanel();
+            Grid vh = new Grid();
+            CheckBox applyVolCb = new CheckBox
+            {
+                Content = Strings.Get("TargetVolume"),
+                IsChecked = preset.ApplyVolume,
+                Style = (Style)FindResource("ModernCheckBox"),
+                Foreground = new SolidColorBrush(_pal.TextPrimary),
+                FontSize = 12
+            };
+            TextBlock volTxt = new TextBlock
+            {
+                Text = preset.MasterVolume + "%",
+                Foreground = new SolidColorBrush(_pal.LinkBlue),
+                FontFamily = TarusPalette.MonoFont,
+                FontSize = 12,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            vh.Children.Add(applyVolCb);
+            vh.Children.Add(volTxt);
+            volCol.Children.Add(vh);
+
+            Slider vs = new Slider
+            {
+                Minimum = 0,
+                Maximum = 100,
+                Value = preset.MasterVolume,
+                IsEnabled = preset.ApplyVolume,
+                Style = (Style)FindResource("BlueSliderStyle"),
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+            applyVolCb.Checked += delegate { preset.ApplyVolume = true; vs.IsEnabled = true; Commit(); };
+            applyVolCb.Unchecked += delegate { preset.ApplyVolume = false; vs.IsEnabled = false; Commit(); };
+            vs.ValueChanged += delegate(object s, RoutedPropertyChangedEventArgs<double> e)
+            {
+                int v = (int)Math.Round(e.NewValue);
+                preset.MasterVolume = v;
+                volTxt.Text = v + "%";
+                Commit();
+            };
+            volCol.Children.Add(vs);
+            Grid.SetColumn(volCol, 0);
+            opts.Children.Add(volCol);
+
+            StackPanel eqCol = new StackPanel();
+            eqCol.Children.Add(new TextBlock
+            {
+                Text = Strings.Get("EqProfileLabel"),
+                Foreground = new SolidColorBrush(_pal.TextPrimary),
+                FontSize = 12,
+                Margin = new Thickness(0, 0, 0, 4)
+            });
+            ComboBox eqCombo = new ComboBox { Style = (Style)FindResource("DarkComboBox") };
+            int selIdx = 0;
+            if (_draft.EqProfiles != null)
+            {
+                for (int i = 0; i < _draft.EqProfiles.Count; i++)
+                {
+                    EqProfile ep = _draft.EqProfiles[i];
+                    eqCombo.Items.Add(new ComboBoxItem { Content = ep.Name, Tag = ep.Id });
+                    if (ep.Id == preset.EqProfileId) selIdx = i;
+                }
+            }
+            if (eqCombo.Items.Count > 0) eqCombo.SelectedIndex = selIdx;
+            eqCombo.SelectionChanged += delegate
+            {
+                ComboBoxItem item = eqCombo.SelectedItem as ComboBoxItem;
+                if (item != null)
+                {
+                    preset.EqProfileId = item.Tag.ToString();
+                    Commit();
+                }
+            };
+            eqCol.Children.Add(eqCombo);
+            Grid.SetColumn(eqCol, 2);
+            opts.Children.Add(eqCol);
+
+            sp.Children.Add(opts);
+            return MakeCard(sp);
+        }
+
         private void RenderEqTab()
         {
             _audio = AudioEngine.GetSnapshot();
-            _contentStack.Children.Add(MakeHeading(Strings.Get("TabEq")));
+            _contentStack.Children.Add(MakeTabHeader(Strings.Get("TabEq"), null));
 
-            EqProfile active = _audio != null ? _draft.EqProfiles.Find(p => p.Id == _draft.ActiveEqProfileId) : null;
+            EqProfile active = _draft.EqProfiles.Find(p => p.Id == _draft.ActiveEqProfileId);
             if (active == null) active = _draft.EqProfiles[0];
 
             StackPanel eqStack = new StackPanel();
+
+            // Master Equalizer On/Off row
+            eqStack.Children.Add(MakeToggleRow(Strings.Get("EqEnabledLabel") + " (" + (_draft.EqualizerEnabled ? Strings.Get("EqStateOn") : Strings.Get("EqStateOff")) + ")", _draft.EqualizerEnabled, v =>
+            {
+                _draft.EqualizerEnabled = v;
+                AudioEngine.ApplyEqBands(active.Bands, v);
+                Commit();
+                RenderActiveTab();
+            }));
+            eqStack.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(_pal.Divider), Margin = new Thickness(0, 6, 0, 10) });
+
             WrapPanel presets = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+            Dictionary<string, Button> eqChipBtns = new Dictionary<string, Button>();
             foreach (EqProfile p in _draft.EqProfiles)
             {
                 EqProfile cp = p;
+                bool activeChip = _draft.EqualizerEnabled && cp.Id == active.Id;
                 Button pb = new Button
                 {
                     Content = cp.Name,
-                    Style = (Style)FindResource(cp.Id == active.Id ? "PrimaryBlueButton" : "SecondaryActionButton"),
+                    Style = (Style)FindResource(activeChip ? "PrimaryBlueButton" : "SecondaryActionButton"),
                     Height = 28,
                     Padding = new Thickness(12, 0, 12, 0),
                     Margin = new Thickness(0, 0, 6, 6)
                 };
                 pb.Click += delegate
                 {
+                    _draft.EqualizerEnabled = true;
                     _draft.ActiveEqProfileId = cp.Id;
-                    AudioEngine.ApplyEqBands(cp.Bands);
+                    AudioEngine.ApplyEqBands(cp.Bands, true);
                     Commit();
                     RenderActiveTab();
                 };
+                eqChipBtns[cp.Id] = pb;
                 presets.Children.Add(pb);
             }
 
@@ -674,8 +1303,8 @@ namespace Sesle
             };
             resetBtn.Click += delegate
             {
-                active.Bands = new[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-                AudioEngine.ApplyEqBands(active.Bands);
+                active.Bands = SettingsManager.GetDefaultBandsForEqProfile(active.Id);
+                AudioEngine.ApplyEqBands(active.Bands, _draft.EqualizerEnabled);
                 Commit();
                 RenderActiveTab();
             };
@@ -714,7 +1343,7 @@ namespace Sesle
                 };
                 dlApo.Click += delegate
                 {
-                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://sourceforge.net/projects/equalizerapo/") { UseShellExecute = true }); } catch { }
+                    try { Process.Start(new ProcessStartInfo("https://sourceforge.net/projects/equalizerapo/") { UseShellExecute = true }); } catch { }
                 };
                 Button recheckBtn = new Button
                 {
@@ -774,12 +1403,29 @@ namespace Sesle
                 s.ValueChanged += delegate(object sender, RoutedPropertyChangedEventArgs<double> e)
                 {
                     int v = (int)Math.Round(e.NewValue);
-                    if (active.Bands != null && idx < active.Bands.Length)
+                    if (active.Id != "custom")
                     {
-                        active.Bands[idx] = v;
+                        EqProfile customProf = _draft.EqProfiles.Find(p => p.Id == "custom");
+                        if (customProf != null)
+                        {
+                            int[] copy = new int[10];
+                            for (int bi = 0; bi < 10; bi++)
+                            {
+                                copy[bi] = (active.Bands != null && bi < active.Bands.Length) ? active.Bands[bi] : 0;
+                            }
+                            customProf.Bands = copy;
+                            active = customProf;
+                            _draft.ActiveEqProfileId = "custom";
+                            foreach (KeyValuePair<string, Button> kv in eqChipBtns)
+                            {
+                                kv.Value.Style = (Style)FindResource(kv.Key == "custom" ? "PrimaryBlueButton" : "SecondaryActionButton");
+                            }
+                        }
                     }
+                    if (active.Bands != null && idx < active.Bands.Length) active.Bands[idx] = v;
                     dbText.Text = (v > 0 ? "+" : "") + v;
-                    AudioEngine.ApplyEqBands(active.Bands);
+                    _draft.EqualizerEnabled = true;
+                    AudioEngine.ApplyEqBands(active.Bands, true);
                     Commit();
                 };
                 s.PreviewMouseWheel += delegate(object sender, MouseWheelEventArgs e)
@@ -807,180 +1453,988 @@ namespace Sesle
             _contentStack.Children.Add(MakeCard(eqStack));
         }
 
-        private void RenderGeneralTab()
+        private string GetHotkeyActionLabel(string action)
         {
-            _contentStack.Children.Add(MakeHeading(Strings.Get("TabGeneral")));
-
-            // General card
-            StackPanel gStack = new StackPanel();
-            Grid langRow = new Grid { Margin = new Thickness(0, 0, 0, 12) };
-            langRow.Children.Add(new TextBlock
+            switch (action)
             {
-                Text = Strings.Get("Language"),
-                Foreground = new SolidColorBrush(_pal.TextPrimary),
-                FontSize = 12.5,
+                case "VolUp": return Strings.Get("HotkeyVolUp");
+                case "VolDown": return Strings.Get("HotkeyVolDown");
+                case "MuteToggle": return Strings.Get("HotkeyMute");
+                case "CyclePresets": return Strings.Get("HotkeyCyclePresets");
+                case "CycleDevices": return Strings.Get("HotkeyCycleDevices");
+                default: return action;
+            }
+        }
+
+        private static string FormatHotkeyCombo(HotkeyBinding hk)
+        {
+            if (hk == null || hk.VirtualKey == 0) return Strings.Get("HotkeyUnassigned");
+            List<string> parts = new List<string>();
+            if (hk.Ctrl) parts.Add("Ctrl");
+            if (hk.Alt) parts.Add("Alt");
+            if (hk.Shift) parts.Add("Shift");
+            Key wpfKey = KeyInterop.KeyFromVirtualKey((int)hk.VirtualKey);
+            parts.Add(wpfKey.ToString());
+            return string.Join(" + ", parts.ToArray());
+        }
+
+        private Border MakeHotkeySectionCard()
+        {
+            return new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(_pal.CardBg),
+                BorderBrush = new SolidColorBrush(_pal.CardBorder),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(13, 11, 13, 11),
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+        }
+
+        private UIElement CreateSplitResetControl(bool isConfirming, Action onStartConfirm, Action onConfirm, Action onCancel)
+        {
+            Grid slot = new Grid
+            {
+                Width = 176,
+                Height = 34,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            if (!isConfirming)
+            {
+                Button resetDefBtn = new Button
+                {
+                    Content = Strings.Get("ResetHotkeys"),
+                    Style = (Style)FindResource("DarkActionButton"),
+                    Height = 34,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                resetDefBtn.Click += delegate { if (onStartConfirm != null) onStartConfirm(); };
+                slot.Children.Add(resetDefBtn);
+            }
+            else
+            {
+                slot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                slot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+                slot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                Button cancelBtn = new Button
+                {
+                    Content = Strings.Get("Reject"),
+                    Style = (Style)FindResource("DarkActionButton"),
+                    Height = 34,
+                    Padding = new Thickness(6, 0, 6, 0),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                cancelBtn.Click += delegate { if (onCancel != null) onCancel(); };
+                Grid.SetColumn(cancelBtn, 0);
+                slot.Children.Add(cancelBtn);
+
+                Button confirmBtn = new Button
+                {
+                    Content = Strings.Get("Confirm"),
+                    Style = (Style)FindResource("PrimaryBlueButton"),
+                    Height = 34,
+                    Padding = new Thickness(6, 0, 6, 0),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                confirmBtn.Click += delegate { if (onConfirm != null) onConfirm(); };
+                Grid.SetColumn(confirmBtn, 2);
+                slot.Children.Add(confirmBtn);
+            }
+            return slot;
+        }
+
+        private void RenderHotkeysTab()
+        {
+            if (_draft.Hotkeys == null) _draft.Hotkeys = new List<HotkeyBinding>();
+            _contentStack.Children.Add(MakeTabHeader(
+                Strings.Get("TabHotkeys"),
+                string.Format(Strings.Get("HotkeysAddedCount"), _draft.Hotkeys.Count)));
+
+            Grid topActionRow = new Grid { Margin = new Thickness(0, 0, 0, 12), Height = 34 };
+            topActionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            topActionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topActionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            UIElement resetSlot = CreateSplitResetControl(
+                _confirmingHotkeyReset,
+                delegate
+                {
+                    _confirmingHotkeyReset = true;
+                    RenderActiveTab();
+                },
+                delegate
+                {
+                    _confirmingHotkeyReset = false;
+                    _expandedHotkeyIdx = -1;
+                    _recordingHotkeyIdx = -1;
+                    _draft.Hotkeys = SettingsManager.CreateDefaultHotkeys();
+                    Commit();
+                    RenderActiveTab();
+                },
+                delegate
+                {
+                    _confirmingHotkeyReset = false;
+                    RenderActiveTab();
+                });
+            Grid.SetColumn(resetSlot, 0);
+            topActionRow.Children.Add(resetSlot);
+
+            Button addBtn = new Button
+            {
+                Content = Strings.Get("AddHotkey"),
+                Style = (Style)FindResource("PrimaryBlueButton"),
+                Height = 34,
+                VerticalAlignment = VerticalAlignment.Center,
+                MinWidth = 136
+            };
+            addBtn.Click += delegate
+            {
+                _confirmingHotkeyReset = false;
+                HotkeyBinding created = new HotkeyBinding
+                {
+                    Action = "VolUp",
+                    VirtualKey = 0,
+                    Ctrl = false,
+                    Alt = false,
+                    Shift = false,
+                    Enabled = true,
+                    Step = 5
+                };
+                _draft.Hotkeys.Add(created);
+                _expandedHotkeyIdx = _draft.Hotkeys.Count - 1;
+                _recordingHotkeyIdx = -1;
+                Commit();
+                RenderActiveTab();
+            };
+            Grid.SetColumn(addBtn, 2);
+            topActionRow.Children.Add(addBtn);
+
+            _contentStack.Children.Add(topActionRow);
+
+            for (int i = 0; i < _draft.Hotkeys.Count; i++)
+            {
+                _contentStack.Children.Add(BuildHotkeyCard(_draft.Hotkeys[i], i));
+            }
+        }
+
+        private Border BuildHotkeyCard(HotkeyBinding hk, int idx)
+        {
+            Border card = MakeHotkeySectionCard();
+            StackPanel sp = new StackPanel();
+            bool expanded = _expandedHotkeyIdx == idx;
+
+            Grid row = new Grid { Cursor = Cursors.Hand, Background = Brushes.Transparent };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+
+            Path icon = new Path
+            {
+                Data = Geometry.Parse(NavIconPaths[SesleTab.Hotkeys]),
+                Stroke = new SolidColorBrush(_pal.TextMuted),
+                StrokeThickness = 1.4,
+                Width = 18,
+                Height = 18,
+                Stretch = Stretch.Uniform,
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left
-            });
-            ComboBox langBox = new ComboBox
-            {
-                Width = 140,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Style = (Style)FindResource("DarkComboBox")
             };
-            langBox.Items.Add(new ComboBoxItem { Content = "Türkçe", Tag = "tr" });
-            langBox.Items.Add(new ComboBoxItem { Content = "English", Tag = "en" });
-            langBox.SelectedIndex = _draft.Language == "en" ? 1 : 0;
-            langBox.SelectionChanged += delegate
+            Grid.SetColumn(icon, 0);
+            row.Children.Add(icon);
+
+            bool needsStep = hk.Action == "VolUp" || hk.Action == "VolDown";
+            string desc = needsStep
+                ? string.Format("{0} · {1}%", GetHotkeyActionLabel(hk.Action), hk.Step > 0 ? hk.Step : 5)
+                : GetHotkeyActionLabel(hk.Action);
+
+            StackPanel textCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            textCol.Children.Add(new TextBlock
             {
-                ComboBoxItem item = langBox.SelectedItem as ComboBoxItem;
-                if (item != null)
+                Text = FormatHotkeyCombo(hk),
+                Foreground = new SolidColorBrush(_pal.TextWhite),
+                FontFamily = TarusPalette.MonoFont,
+                FontSize = 12.5,
+                FontWeight = FontWeights.Medium
+            });
+            textCol.Children.Add(new TextBlock
+            {
+                Text = desc,
+                Foreground = new SolidColorBrush(_pal.TextMuted),
+                FontSize = 11.5,
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+            Grid.SetColumn(textCol, 1);
+            row.Children.Add(textCol);
+
+            CheckBox toggle = new CheckBox
+            {
+                Style = (Style)FindResource("Win11ToggleSwitch"),
+                IsChecked = hk.Enabled,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            toggle.Click += delegate(object s, RoutedEventArgs e)
+            {
+                e.Handled = true;
+                hk.Enabled = toggle.IsChecked == true;
+                Commit();
+            };
+            Grid.SetColumn(toggle, 2);
+            row.Children.Add(toggle);
+
+            TextBlock chevron = new TextBlock
+            {
+                Text = expanded ? "⌄" : "›",
+                Foreground = new SolidColorBrush(_pal.TextMuted),
+                FontSize = 16,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(chevron, 3);
+            row.Children.Add(chevron);
+
+            row.MouseLeftButtonUp += delegate
+            {
+                _expandedHotkeyIdx = expanded ? -1 : idx;
+                if (expanded && _recordingHotkeyIdx == idx) _recordingHotkeyIdx = -1;
+                RenderActiveTab();
+            };
+            sp.Children.Add(row);
+
+            if (expanded)
+            {
+                StackPanel editor = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
+                bool isRecording = _recordingHotkeyIdx == idx;
+
+                Border recorderBox = new Border
                 {
-                    _draft.Language = item.Tag.ToString();
+                    Height = 36,
+                    CornerRadius = new CornerRadius(6),
+                    Background = isRecording
+                        ? new SolidColorBrush(Color.FromArgb(38, _pal.Accent.R, _pal.Accent.G, _pal.Accent.B))
+                        : new SolidColorBrush(_pal.InputBg),
+                    BorderBrush = isRecording
+                        ? new SolidColorBrush(_pal.Accent)
+                        : new SolidColorBrush(_pal.CardBorder),
+                    BorderThickness = new Thickness(isRecording ? 1.8 : 1),
+                    Padding = new Thickness(11, 0, 11, 0),
+                    Margin = new Thickness(0, 0, 0, 10),
+                    Cursor = Cursors.Hand
+                };
+
+                Grid recGrid = new Grid();
+                recGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                recGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                TextBlock recMainText = new TextBlock
+                {
+                    Text = isRecording ? Strings.Get("HotkeyRecording") : FormatHotkeyCombo(hk),
+                    Foreground = new SolidColorBrush(_pal.TextWhite),
+                    FontFamily = isRecording ? TarusPalette.UiFont : TarusPalette.MonoFont,
+                    FontSize = isRecording ? 12 : 12.5,
+                    FontWeight = isRecording ? FontWeights.Medium : FontWeights.Normal,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(recMainText, 0);
+                recGrid.Children.Add(recMainText);
+
+                if (!isRecording)
+                {
+                    TextBlock hintTb = new TextBlock
+                    {
+                        Text = Strings.Get("HotkeyClickHint"),
+                        Foreground = new SolidColorBrush(_pal.TextMuted),
+                        FontSize = 11,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(8, 0, 0, 0)
+                    };
+                    Grid.SetColumn(hintTb, 1);
+                    recGrid.Children.Add(hintTb);
+                }
+
+                recorderBox.Child = recGrid;
+                recorderBox.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+                {
+                    e.Handled = true;
+                    _recordingHotkeyIdx = isRecording ? -1 : idx;
+                    RenderActiveTab();
+                    Focus();
+                };
+                editor.Children.Add(recorderBox);
+
+                Grid actGrid = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+                actGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                actGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(needsStep ? 8 : 0) });
+                actGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(needsStep ? 84 : 0) });
+
+                string[] actionIds = new string[] { "VolUp", "VolDown", "MuteToggle", "CyclePresets", "CycleDevices" };
+                ComboBox actCombo = new ComboBox { Style = (Style)FindResource("DarkComboBox"), Height = 32 };
+                int selAct = 0;
+                for (int ai = 0; ai < actionIds.Length; ai++)
+                {
+                    actCombo.Items.Add(GetHotkeyActionLabel(actionIds[ai]));
+                    if (string.Equals(actionIds[ai], hk.Action, StringComparison.OrdinalIgnoreCase)) selAct = ai;
+                }
+                actCombo.SelectedIndex = selAct;
+                actCombo.SelectionChanged += delegate
+                {
+                    if (actCombo.SelectedIndex >= 0 && actCombo.SelectedIndex < actionIds.Length)
+                    {
+                        hk.Action = actionIds[actCombo.SelectedIndex];
+                        if ((hk.Action == "VolUp" || hk.Action == "VolDown") && hk.Step <= 0) hk.Step = 5;
+                        Commit();
+                        RenderActiveTab();
+                    }
+                };
+                Grid.SetColumn(actCombo, 0);
+                actGrid.Children.Add(actCombo);
+
+                if (needsStep)
+                {
+                    int[] steps = new int[] { 1, 2, 5, 10 };
+                    ComboBox stepCombo = new ComboBox { Style = (Style)FindResource("DarkComboBox"), Height = 32, FontFamily = TarusPalette.MonoFont };
+                    int selStep = 2;
+                    for (int si = 0; si < steps.Length; si++)
+                    {
+                        stepCombo.Items.Add(steps[si] + "%");
+                        if (steps[si] == hk.Step) selStep = si;
+                    }
+                    stepCombo.SelectedIndex = selStep;
+                    stepCombo.SelectionChanged += delegate
+                    {
+                        if (stepCombo.SelectedIndex >= 0 && stepCombo.SelectedIndex < steps.Length)
+                        {
+                            hk.Step = steps[stepCombo.SelectedIndex];
+                            Commit();
+                            RenderActiveTab();
+                        }
+                    };
+                    Grid.SetColumn(stepCombo, 2);
+                    actGrid.Children.Add(stepCombo);
+                }
+                editor.Children.Add(actGrid);
+
+                Button delBtn = new Button
+                {
+                    Content = Strings.Get("Delete"),
+                    Style = (Style)FindResource("PillChoiceButton"),
+                    HorizontalAlignment = HorizontalAlignment.Right
+                };
+                delBtn.Click += delegate
+                {
+                    if (idx >= 0 && idx < _draft.Hotkeys.Count) _draft.Hotkeys.RemoveAt(idx);
+                    if (_expandedHotkeyIdx == idx) _expandedHotkeyIdx = -1;
+                    else if (_expandedHotkeyIdx > idx) _expandedHotkeyIdx--;
+                    if (_recordingHotkeyIdx == idx) _recordingHotkeyIdx = -1;
+                    else if (_recordingHotkeyIdx > idx) _recordingHotkeyIdx--;
+                    Commit();
+                    RenderActiveTab();
+                };
+                editor.Children.Add(delBtn);
+
+                sp.Children.Add(editor);
+            }
+
+            card.Child = sp;
+            return card;
+        }
+
+        private void RenderGeneralTab()
+        {
+            // Parla-style full-width 50/50 Segmented Sub-Tab Strip (Davranış | Görünüm)
+            Border segBorder = new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(_pal.CardBg),
+                BorderBrush = new SolidColorBrush(_pal.CardBorder),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(3),
+                Margin = new Thickness(0, 0, 0, 14)
+            };
+            Grid segGrid = new Grid();
+            segGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            segGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            Button behBtn = CreateSegmentedButton(Strings.Get("TabBehavior"), _generalSubTab == "behavior", delegate { _generalSubTab = "behavior"; RenderActiveTab(); });
+            Grid.SetColumn(behBtn, 0);
+            segGrid.Children.Add(behBtn);
+
+            Button appBtn = CreateSegmentedButton(Strings.Get("TabAppearance"), _generalSubTab == "appearance", delegate { _generalSubTab = "appearance"; RenderActiveTab(); });
+            Grid.SetColumn(appBtn, 1);
+            segGrid.Children.Add(appBtn);
+
+            segBorder.Child = segGrid;
+            _contentStack.Children.Add(segBorder);
+
+            if (_generalSubTab == "behavior")
+            {
+                StackPanel bStack = new StackPanel();
+                bStack.Children.Add(CreateGroupTitle(Strings.Get("AppBehaviorTitle"), Strings.Get("AppBehaviorDesc")));
+                bStack.Children.Add(MakeToggleRow(Strings.Get("StartWithWindows"), _draft.StartWithWindows, v => { _draft.StartWithWindows = v; Commit(); }));
+                bStack.Children.Add(MakeToggleRow(Strings.Get("StartInTray"), _draft.StartInTray, v => { _draft.StartInTray = v; Commit(); }));
+                bStack.Children.Add(MakeToggleRow(Strings.Get("MinimizeToTrayOnClose"), _draft.MinimizeToTrayOnClose, v => { _draft.MinimizeToTrayOnClose = v; Commit(); }));
+                bStack.Children.Add(MakeToggleRow(Strings.Get("AutoHideFlyout"), _draft.AutoHideFlyout, v => { _draft.AutoHideFlyout = v; Commit(); }));
+                bStack.Children.Add(MakeToggleRow(Strings.Get("BrieflyShowOnChange"), _draft.ShowBrieflyOnLevelChange, v => { _draft.ShowBrieflyOnLevelChange = v; Commit(); }));
+                _contentStack.Children.Add(MakeCard(bStack));
+                _contentStack.Children.Add(MakeCard(MakeToggleRow(Strings.Get("EnableHotkeys"), _draft.EnableHotkeys, v => { _draft.EnableHotkeys = v; Commit(); })));
+            }
+            else
+            {
+                // 1. Theme 3x3 UniformGrid matching Parla
+                _contentStack.Children.Add(CreateGroupTitle(Strings.Get("Theme"), Strings.Get("ThemeDesc")));
+
+                UniformGrid themeGrid = new UniformGrid { Columns = 3, Margin = new Thickness(0, 2, 0, 14) };
+                string normalized = TarusPalette.NormalizeThemeId(_draft.ThemeMode);
+                foreach (ThemeDescriptor td in TarusPalette.GetAllThemes())
+                {
+                    ThemeDescriptor ctd = td;
+                    bool active = string.Equals(normalized, ctd.Id, StringComparison.OrdinalIgnoreCase);
+
+                    Border cardBtn = new Border
+                    {
+                        CornerRadius = new CornerRadius(8),
+                        Background = active
+                            ? new SolidColorBrush(Color.FromArgb(30, _pal.Accent.R, _pal.Accent.G, _pal.Accent.B))
+                            : new SolidColorBrush(_pal.CardBg),
+                        BorderBrush = new SolidColorBrush(active ? _pal.Accent : _pal.CardBorder),
+                        BorderThickness = new Thickness(active ? 1.5 : 1),
+                        Padding = new Thickness(8, 7, 8, 7),
+                        Margin = new Thickness(0, 0, 8, 8),
+                        Cursor = Cursors.Hand
+                    };
+
+                    Grid g = new Grid();
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                    // Compact 40x28 split swatch matching Parla (50% bg + 50% card + 14x5 accent pill)
+                    Border swatch = new Border
+                    {
+                        Width = 40,
+                        Height = 28,
+                        CornerRadius = new CornerRadius(5),
+                        BorderBrush = new SolidColorBrush(_pal.ControlBorder),
+                        BorderThickness = new Thickness(1),
+                        ClipToBounds = true,
+                        Margin = new Thickness(0, 0, 8, 0)
+                    };
+                    Grid swGrid = new Grid();
+                    swGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    swGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    Border bgHalf = new Border { Background = new SolidColorBrush(ctd.BgPreview) };
+                    Grid.SetColumn(bgHalf, 0);
+                    swGrid.Children.Add(bgHalf);
+                    Border cardHalf = new Border { Background = new SolidColorBrush(ctd.CardPreview) };
+                    Grid.SetColumn(cardHalf, 1);
+                    swGrid.Children.Add(cardHalf);
+                    Border accentPill = new Border
+                    {
+                        Width = 14,
+                        Height = 5,
+                        CornerRadius = new CornerRadius(2.5),
+                        Background = new SolidColorBrush(ctd.AccentPreview),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    Grid.SetColumnSpan(accentPill, 2);
+                    swGrid.Children.Add(accentPill);
+                    swatch.Child = swGrid;
+                    Grid.SetColumn(swatch, 0);
+                    g.Children.Add(swatch);
+
+                    TextBlock nameTb = new TextBlock
+                    {
+                        Text = Strings.Get(ctd.NameKey),
+                        Foreground = new SolidColorBrush(_pal.TextWhite),
+                        FontSize = 12,
+                        FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    };
+                    Grid.SetColumn(nameTb, 1);
+                    g.Children.Add(nameTb);
+
+                    if (active)
+                    {
+                        TextBlock chk = new TextBlock
+                        {
+                            Text = "✓",
+                            Foreground = new SolidColorBrush(_pal.Accent),
+                            FontSize = 12,
+                            FontWeight = FontWeights.Bold,
+                            VerticalAlignment = VerticalAlignment.Center,
+                            Margin = new Thickness(4, 0, 0, 0)
+                        };
+                        Grid.SetColumn(chk, 2);
+                        g.Children.Add(chk);
+                    }
+
+                    cardBtn.Child = g;
+                    cardBtn.MouseLeftButtonUp += delegate
+                    {
+                        _draft.ThemeMode = ctd.Id;
+                        _draft.AccentColorHex = "";
+                        Commit();
+                        RebuildThemeAndShell(true);
+                    };
+                    themeGrid.Children.Add(cardBtn);
+                }
+                _contentStack.Children.Add(themeGrid);
+
+                _contentStack.Children.Add(CreateContentDivider());
+
+                // 2. Language selector
+                _contentStack.Children.Add(CreateGroupTitle(Strings.Get("LanguageLabel"), Strings.Get("LanguageDesc")));
+                StackPanel langPills = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 14) };
+                langPills.Children.Add(CreateChoicePill("Türkçe", _draft.Language != "en", delegate
+                {
+                    _draft.Language = "tr";
                     Commit();
                     RebuildThemeAndShell(true);
-                }
-            };
-            langRow.Children.Add(langBox);
-            gStack.Children.Add(langRow);
-
-            gStack.Children.Add(MakeToggleRow(Strings.Get("StartWithWindows"), _draft.StartWithWindows, v =>
-            {
-                _draft.StartWithWindows = v;
-                Commit();
-            }));
-            gStack.Children.Add(MakeToggleRow(Strings.Get("StartInTray"), _draft.StartInTray, v =>
-            {
-                _draft.StartInTray = v;
-                Commit();
-            }));
-            gStack.Children.Add(MakeToggleRow(Strings.Get("MinimizeToTrayOnClose"), _draft.MinimizeToTrayOnClose, v =>
-            {
-                _draft.MinimizeToTrayOnClose = v;
-                Commit();
-            }));
-            _contentStack.Children.Add(MakeCard(gStack));
-
-            // Exact 9 Tarus themes card
-            StackPanel themeStack = new StackPanel();
-            themeStack.Children.Add(new TextBlock
-            {
-                Text = Strings.Get("Theme"),
-                Foreground = new SolidColorBrush(_pal.TextWhite),
-                FontSize = 13,
-                FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 0, 0, 10)
-            });
-
-            WrapPanel swatches = new WrapPanel();
-            string normalized = TarusPalette.NormalizeThemeId(_draft.ThemeMode);
-            foreach (ThemeDescriptor td in TarusPalette.GetAllThemes())
-            {
-                ThemeDescriptor ctd = td;
-                bool active = ctd.Id == normalized;
-                Button b = new Button
+                }));
+                langPills.Children.Add(CreateChoicePill("English", _draft.Language == "en", delegate
                 {
-                    Style = (Style)FindResource("SecondaryActionButton"),
-                    Width = 148,
-                    Height = 36,
-                    Margin = new Thickness(0, 0, 8, 8),
-                    Padding = new Thickness(10, 0, 10, 0),
-                    BorderBrush = new SolidColorBrush(active ? _pal.Accent : _pal.CardBorder),
-                    Background = new SolidColorBrush(active ? _pal.NavSelectedBg : _pal.InputBg),
-                    HorizontalContentAlignment = HorizontalAlignment.Left
-                };
-                StackPanel row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                row.Children.Add(new Ellipse
+                    _draft.Language = "en";
+                    Commit();
+                    RebuildThemeAndShell(true);
+                }));
+                _contentStack.Children.Add(langPills);
+
+                _contentStack.Children.Add(CreateContentDivider());
+
+                // 3. Flyout opacity slider
+                StackPanel opRow = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+                Grid opHead = new Grid();
+                opHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                opHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                opHead.Children.Add(new TextBlock
                 {
-                    Width = 12,
-                    Height = 12,
-                    Fill = new SolidColorBrush(ctd.AccentPreview),
-                    Stroke = new SolidColorBrush(ctd.BgPreview),
-                    StrokeThickness = 1.5,
-                    Margin = new Thickness(0, 0, 8, 0)
-                });
-                row.Children.Add(new TextBlock
-                {
-                    Text = Strings.Get(ctd.NameKey),
+                    Text = Strings.Get("FlyoutOpacityLabel"),
                     Foreground = new SolidColorBrush(_pal.TextPrimary),
                     FontSize = 12
                 });
-                b.Content = row;
-                b.Click += delegate
+                TextBlock opTxt = new TextBlock
                 {
-                    _draft.ThemeMode = ctd.Id;
-                    Commit();
-                    RebuildThemeAndShell(true);
+                    Text = _draft.FlyoutOpacity + "%",
+                    Foreground = new SolidColorBrush(_pal.TextWhite),
+                    FontFamily = TarusPalette.MonoFont,
+                    FontSize = 12
                 };
-                swatches.Children.Add(b);
+                Grid.SetColumn(opTxt, 1);
+                opHead.Children.Add(opTxt);
+                opRow.Children.Add(opHead);
+
+                Slider opSlider = new Slider
+                {
+                    Minimum = Math.Min(80, _draft.FlyoutOpacity),
+                    Maximum = 100,
+                    Value = _draft.FlyoutOpacity,
+                    Style = (Style)FindResource("BlueSliderStyle"),
+                    Margin = new Thickness(0, 2, 0, 0)
+                };
+                opSlider.ValueChanged += delegate(object s, RoutedPropertyChangedEventArgs<double> e)
+                {
+                    int v = (int)Math.Round(e.NewValue);
+                    _draft.FlyoutOpacity = v;
+                    opTxt.Text = v + "%";
+                    Commit();
+                };
+                opRow.Children.Add(opSlider);
+                _contentStack.Children.Add(opRow);
+
+                _contentStack.Children.Add(CreateContentDivider());
+
+                // 4. Accent color swatches + "Theme default" pill
+                _contentStack.Children.Add(CreateGroupTitle(Strings.Get("AccentColorLabel"), ""));
+                StackPanel swatchRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 0, 14) };
+                foreach (string hex in AccentSwatches)
+                {
+                    string cHex = hex;
+                    bool isSel = string.Equals(_draft.AccentColorHex ?? "", cHex, StringComparison.OrdinalIgnoreCase);
+                    if (string.IsNullOrEmpty(cHex))
+                    {
+                        swatchRow.Children.Add(CreateChoicePill(Strings.Get("ThemeAccentDefault"), isSel, delegate
+                        {
+                            _draft.AccentColorHex = "";
+                            Commit();
+                            RebuildThemeAndShell(true);
+                        }));
+                    }
+                    else
+                    {
+                        Color col = (Color)ColorConverter.ConvertFromString(cHex);
+                        Border sw = new Border
+                        {
+                            Width = 26,
+                            Height = 26,
+                            CornerRadius = new CornerRadius(13),
+                            Background = new SolidColorBrush(col),
+                            BorderBrush = isSel ? new SolidColorBrush(_pal.TextWhite) : Brushes.Transparent,
+                            BorderThickness = new Thickness(2.2),
+                            Margin = new Thickness(0, 0, 8, 0),
+                            Cursor = Cursors.Hand
+                        };
+                        sw.MouseLeftButtonUp += delegate
+                        {
+                            _draft.AccentColorHex = cHex;
+                            Commit();
+                            RebuildThemeAndShell(true);
+                        };
+                        swatchRow.Children.Add(sw);
+                    }
+                }
+                _contentStack.Children.Add(swatchRow);
+
+                // 5. Show header control mode badge checkbox
+                _contentStack.Children.Add(CreateModernCheckRow(Strings.Get("ShowModeBadgeLabel"), _draft.ShowModeBadge, v =>
+                {
+                    _draft.ShowModeBadge = v;
+                    Commit();
+                }));
             }
-            themeStack.Children.Add(swatches);
-            _contentStack.Children.Add(MakeCard(themeStack));
         }
 
-        private CheckBox MakeToggleRow(string label, bool isChecked, Action<bool> onChanged)
+        private StackPanel CreateGroupTitle(string title, string subtitle)
+        {
+            StackPanel sp = new StackPanel { Margin = new Thickness(0, 0, 0, 9) };
+            sp.Children.Add(new TextBlock { Text = title, Foreground = new SolidColorBrush(_pal.TextWhite), FontSize = 13.5, FontWeight = FontWeights.SemiBold });
+            if (!string.IsNullOrEmpty(subtitle))
+            {
+                sp.Children.Add(new TextBlock
+                {
+                    Text = subtitle,
+                    Foreground = new SolidColorBrush(_pal.TextMuted),
+                    FontSize = 11.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 2, 0, 0)
+                });
+            }
+            return sp;
+        }
+
+        private Border CreateContentDivider()
+        {
+            return new Border
+            {
+                Height = 1,
+                Background = new SolidColorBrush(_pal.Divider),
+                Margin = new Thickness(0, 10, 0, 13)
+            };
+        }
+
+        private CheckBox CreateModernCheckRow(string label, bool isChecked, Action<bool> onChanged)
         {
             CheckBox cb = new CheckBox
             {
                 Content = label,
+                Style = (Style)FindResource("ModernCheckBox"),
                 IsChecked = isChecked,
-                Style = (Style)FindResource("Win11ToggleSwitch"),
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            cb.Click += delegate { if (onChanged != null) onChanged(cb.IsChecked == true); };
+            return cb;
+        }
+
+        private Button CreateSegmentedButton(string label, bool active, RoutedEventHandler onClick)
+        {
+            Button btn = new Button
+            {
+                Content = label,
+                Height = 29,
+                Cursor = Cursors.Hand,
+                FontSize = 12.5,
+                FontWeight = active ? FontWeights.Medium : FontWeights.Normal,
+                Foreground = active ? new SolidColorBrush(_pal.TextWhite) : new SolidColorBrush(_pal.TextMuted),
+                Background = active ? new SolidColorBrush(_pal.NavSelectedBg) : Brushes.Transparent,
+                BorderThickness = new Thickness(0)
+            };
+            ControlTemplate tmpl = new ControlTemplate(typeof(Button));
+            FrameworkElementFactory b = new FrameworkElementFactory(typeof(Border));
+            b.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+            b.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            b.AppendChild(cp);
+            tmpl.VisualTree = b;
+            btn.Template = tmpl;
+            btn.Click += onClick;
+            return btn;
+        }
+
+        private Button CreateChoicePill(string label, bool active, RoutedEventHandler onClick)
+        {
+            Button b = new Button
+            {
+                Content = label,
+                Style = (Style)FindResource("PillChoiceButton"),
+                MinWidth = 84,
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            if (active)
+            {
+                b.Background = new SolidColorBrush(_pal.Accent);
+                b.Foreground = Brushes.White;
+            }
+            b.Click += onClick;
+            return b;
+        }
+
+        private Grid MakeToggleRow(string label, bool isChecked, Action<bool> onChanged)
+        {
+            Grid g = new Grid { Margin = new Thickness(0, 5, 0, 5) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            g.Children.Add(new TextBlock
+            {
+                Text = label,
                 Foreground = new SolidColorBrush(_pal.TextPrimary),
                 FontSize = 12.5,
-                Margin = new Thickness(0, 4, 0, 4)
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 14, 0)
+            });
+
+            CheckBox tg = new CheckBox
+            {
+                Style = (Style)FindResource("Win11ToggleSwitch"),
+                IsChecked = isChecked,
+                VerticalAlignment = VerticalAlignment.Center
             };
-            cb.Checked += delegate { onChanged(true); };
-            cb.Unchecked += delegate { onChanged(false); };
-            return cb;
+            tg.Click += delegate { if (onChanged != null) onChanged(tg.IsChecked == true); };
+            Grid.SetColumn(tg, 1);
+            g.Children.Add(tg);
+            return g;
         }
 
         private void RenderAboutTab()
         {
-            _contentStack.Children.Add(MakeHeading(Strings.Get("TabAbout")));
+            _contentStack.Children.Add(MakeTabHeader(Strings.Get("TabAbout"), null));
 
-            StackPanel top = new StackPanel();
-            top.Children.Add(new TextBlock
+            // Hero Card matching Parla SettingsWindow
+            StackPanel hero = new StackPanel();
+            StackPanel topRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            Image appImg = new Image
             {
-                Text = "Sesle v0.2.0",
+                Source = IconFactory.CreateWpfAppIcon(128),
+                Width = 42,
+                Height = 42,
+                Margin = new Thickness(0, 0, 12, 0)
+            };
+            RenderOptions.SetBitmapScalingMode(appImg, BitmapScalingMode.Fant);
+            topRow.Children.Add(appImg);
+
+            StackPanel titleCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            StackPanel nameLine = new StackPanel { Orientation = Orientation.Horizontal };
+            nameLine.Children.Add(new TextBlock
+            {
+                Text = "Sesle",
                 Foreground = new SolidColorBrush(_pal.TextWhite),
-                FontSize = 15,
+                FontSize = 18,
+                FontWeight = FontWeights.SemiBold
+            });
+            nameLine.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(4),
+                Background = new SolidColorBrush(Color.FromArgb(40, _pal.Accent.R, _pal.Accent.G, _pal.Accent.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(90, _pal.Accent.R, _pal.Accent.G, _pal.Accent.B)),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(8, 2, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = "v0.2.0",
+                    Foreground = new SolidColorBrush(_pal.LinkBlue),
+                    FontFamily = TarusPalette.MonoFont,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold
+                }
+            });
+            titleCol.Children.Add(nameLine);
+            titleCol.Children.Add(new TextBlock
+            {
+                Text = Strings.Get("AboutPublisher") + "  ·  " + Strings.Get("AboutCopyright"),
+                Foreground = new SolidColorBrush(_pal.TextMuted),
+                FontSize = 11.5,
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+            topRow.Children.Add(titleCol);
+            hero.Children.Add(topRow);
+
+            hero.Children.Add(new TextBlock
+            {
+                Text = Strings.Get("AboutTagline"),
+                Foreground = new SolidColorBrush(_pal.TextSecondary),
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 10, 0, 0)
+            });
+            _contentStack.Children.Add(MakeCard(hero));
+
+            // 2x2 Grid matching Parla
+            Grid infoGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            infoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            infoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            infoGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            infoGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            infoGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(12) });
+            infoGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            Border licCard = BuildInfoMiniCard(Strings.Get("AboutLicenseTitle"), Strings.Get("AboutLicenseDesc"));
+            Grid.SetRow(licCard, 0); Grid.SetColumn(licCard, 0);
+            infoGrid.Children.Add(licCard);
+
+            Border engCard = BuildInfoMiniCard(Strings.Get("AboutEngineTitle"), Strings.Get("AboutEngineDesc"));
+            Grid.SetRow(engCard, 0); Grid.SetColumn(engCard, 2);
+            infoGrid.Children.Add(engCard);
+
+            Border privCard = BuildInfoMiniCard(Strings.Get("AboutPrivacyTitle"), Strings.Get("AboutPrivacyDesc"));
+            Grid.SetRow(privCard, 2); Grid.SetColumn(privCard, 0);
+            infoGrid.Children.Add(privCard);
+
+            // Web & Feedback Card matching Parla
+            StackPanel webStack = new StackPanel();
+            webStack.Children.Add(new TextBlock
+            {
+                Text = Strings.Get("AboutContactTitle"),
+                Foreground = new SolidColorBrush(_pal.TextWhite),
+                FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
                 Margin = new Thickness(0, 0, 0, 4)
             });
-            top.Children.Add(new TextBlock
+            webStack.Children.Add(new TextBlock
             {
-                Text = Strings.Get("AboutEngineTitle"),
-                Foreground = new SolidColorBrush(_pal.TextWhite),
-                FontSize = 13,
-                FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 10, 0, 3)
-            });
-            top.Children.Add(new TextBlock
-            {
-                Text = Strings.Get("AboutEngineDesc"),
+                Text = Strings.Get("AboutContactDesc"),
                 Foreground = new SolidColorBrush(_pal.TextMuted),
-                FontSize = 12,
-                TextWrapping = TextWrapping.Wrap
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 8)
             });
-            _contentStack.Children.Add(MakeCard(top));
+            WrapPanel linksRow = new WrapPanel();
+            Button webBtn = new Button
+            {
+                Style = (Style)FindResource("SecondaryActionButton"),
+                Content = "tarus.tr",
+                Height = 26,
+                Padding = new Thickness(10, 0, 10, 0),
+                Margin = new Thickness(0, 0, 6, 4)
+            };
+            webBtn.Click += delegate { try { Process.Start(new ProcessStartInfo("https://tarus.tr") { UseShellExecute = true }); } catch { } };
+            Button mailBtn = new Button
+            {
+                Style = (Style)FindResource("SecondaryActionButton"),
+                Content = "yazilim@tarus.tr",
+                Height = 26,
+                Padding = new Thickness(10, 0, 10, 0),
+                Margin = new Thickness(0, 0, 0, 4)
+            };
+            mailBtn.Click += delegate { try { Process.Start(new ProcessStartInfo("mailto:yazilim@tarus.tr") { UseShellExecute = true }); } catch { } };
+            linksRow.Children.Add(webBtn);
+            linksRow.Children.Add(mailBtn);
+            webStack.Children.Add(linksRow);
 
-            StackPanel lic = new StackPanel();
-            lic.Children.Add(new TextBlock
+            Border contactCard = new Border
             {
-                Text = Strings.Get("AboutLicenseTitle"),
+                Background = new SolidColorBrush(_pal.CardBg),
+                BorderBrush = new SolidColorBrush(_pal.CardBorder),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(14),
+                Child = webStack
+            };
+            Grid.SetRow(contactCard, 2); Grid.SetColumn(contactCard, 2);
+            infoGrid.Children.Add(contactCard);
+
+            _contentStack.Children.Add(infoGrid);
+
+            // Config path card
+            Grid cfgRow = new Grid();
+            cfgRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            cfgRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            StackPanel cfgText = new StackPanel();
+            cfgText.Children.Add(new TextBlock
+            {
+                Text = Strings.Get("AboutConfigPath"),
+                Foreground = new SolidColorBrush(_pal.TextWhite),
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold
+            });
+            cfgText.Children.Add(new TextBlock
+            {
+                Text = SettingsManager.GetConfigPath(),
+                Foreground = new SolidColorBrush(_pal.TextMuted),
+                FontFamily = TarusPalette.MonoFont,
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 10, 0)
+            });
+            Grid.SetColumn(cfgText, 0);
+            cfgRow.Children.Add(cfgText);
+
+            Button openDirBtn = new Button
+            {
+                Style = (Style)FindResource("SecondaryActionButton"),
+                Content = Strings.Get("OpenConfigFolder"),
+                Height = 30,
+                Padding = new Thickness(12, 0, 12, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            openDirBtn.Click += delegate
+            {
+                try
+                {
+                    string dir = System.IO.Path.GetDirectoryName(SettingsManager.GetConfigPath());
+                    if (!string.IsNullOrEmpty(dir))
+                    {
+                        if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
+                        Process.Start("explorer.exe", dir);
+                    }
+                }
+                catch { }
+            };
+            Grid.SetColumn(openDirBtn, 1);
+            cfgRow.Children.Add(openDirBtn);
+
+            _contentStack.Children.Add(MakeCard(cfgRow));
+        }
+
+        private Border BuildInfoMiniCard(string title, string desc)
+        {
+            StackPanel sp = new StackPanel();
+            sp.Children.Add(new TextBlock
+            {
+                Text = title,
                 Foreground = new SolidColorBrush(_pal.TextWhite),
                 FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 0, 0, 3)
+                Margin = new Thickness(0, 0, 0, 4)
             });
-            lic.Children.Add(new TextBlock
+            sp.Children.Add(new TextBlock
             {
-                Text = Strings.Get("AboutLicenseDesc"),
+                Text = desc,
                 Foreground = new SolidColorBrush(_pal.TextMuted),
-                FontSize = 12,
+                FontSize = 11.5,
                 TextWrapping = TextWrapping.Wrap
             });
-            _contentStack.Children.Add(MakeCard(lic));
+            return new Border
+            {
+                Background = new SolidColorBrush(_pal.CardBg),
+                BorderBrush = new SolidColorBrush(_pal.CardBorder),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(14),
+                Child = sp
+            };
         }
     }
 }

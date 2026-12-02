@@ -437,6 +437,42 @@ namespace Sesle
             return snap;
         }
 
+        public static bool GetMasterVolumeState(out int volume, out bool muted)
+        {
+            volume = 100;
+            muted = false;
+            IMMDeviceEnumerator enumr = null;
+            IMMDevice defDev = null;
+            try
+            {
+                enumr = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                if (enumr.GetDefaultAudioEndpoint(eRender, eConsole, out defDev) == 0 && defDev != null)
+                {
+                    object volObj;
+                    if (defDev.Activate(ref IID_IAudioEndpointVolume, CLSCTX_ALL, IntPtr.Zero, out volObj) == 0 && volObj != null)
+                    {
+                        IAudioEndpointVolume vol = (IAudioEndpointVolume)volObj;
+                        try
+                        {
+                            float scalar;
+                            vol.GetMasterVolumeLevelScalar(out scalar);
+                            vol.GetMute(out muted);
+                            volume = Math.Max(0, Math.Min(100, (int)Math.Round(scalar * 100.0f)));
+                            return true;
+                        }
+                        finally { Marshal.ReleaseComObject(vol); }
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                if (defDev != null) Marshal.ReleaseComObject(defDev);
+                if (enumr != null) Marshal.ReleaseComObject(enumr);
+            }
+            return false;
+        }
+
         public static void SetMasterVolume(int volume, bool muted)
         {
             IMMDeviceEnumerator enumr = null;
@@ -555,27 +591,55 @@ namespace Sesle
 
         public static bool ApplyEqBands(int[] bands)
         {
+            return ApplyEqBands(bands, true);
+        }
+
+        public static bool ApplyEqBands(int[] bands, bool enabled)
+        {
             string dir = FindEqApoConfigDir();
-            if (dir == null || bands == null) return false;
+            if (dir == null) return false;
             try
             {
-                string[] pts = new string[EqFreqs.Length];
-                for (int i = 0; i < EqFreqs.Length; i++)
+                if (bands != null)
                 {
-                    int db = i < bands.Length ? Math.Max(-12, Math.Min(12, bands[i])) : 0;
-                    pts[i] = EqFreqs[i] + " " + db;
+                    string[] pts = new string[EqFreqs.Length];
+                    for (int i = 0; i < EqFreqs.Length; i++)
+                    {
+                        int db = i < bands.Length ? Math.Max(-12, Math.Min(12, bands[i])) : 0;
+                        pts[i] = EqFreqs[i] + " " + db;
+                    }
+                    string eqFile = Path.Combine(dir, "sesle_eq.txt");
+                    File.WriteAllText(eqFile, "# Sesle (Tarus) 10-Band EQ\r\nGraphicEQ: " + string.Join("; ", pts) + "\r\n");
                 }
-                string eqFile = Path.Combine(dir, "sesle_eq.txt");
-                File.WriteAllText(eqFile, "# Sesle (Tarus) 10-Band EQ\r\nGraphicEQ: " + string.Join("; ", pts) + "\r\n");
 
                 string mainCfg = Path.Combine(dir, "config.txt");
+                string targetLine = enabled ? "Include: sesle_eq.txt" : "# Include: sesle_eq.txt";
                 if (File.Exists(mainCfg))
                 {
-                    string existing = File.ReadAllText(mainCfg);
-                    if (!existing.Contains("sesle_eq.txt"))
+                    string[] lines = File.ReadAllLines(mainCfg);
+                    bool found = false;
+                    for (int i = 0; i < lines.Length; i++)
                     {
-                        File.WriteAllText(mainCfg, existing.TrimEnd() + "\r\nInclude: sesle_eq.txt\r\n");
+                        string trimmed = (lines[i] ?? "").Trim();
+                        if (trimmed.EndsWith("sesle_eq.txt", StringComparison.OrdinalIgnoreCase))
+                        {
+                            lines[i] = targetLine;
+                            found = true;
+                        }
                     }
+                    if (found)
+                    {
+                        File.WriteAllText(mainCfg, string.Join("\r\n", lines) + "\r\n");
+                    }
+                    else
+                    {
+                        string existing = File.ReadAllText(mainCfg).TrimEnd();
+                        File.WriteAllText(mainCfg, (existing.Length > 0 ? existing + "\r\n" : "") + targetLine + "\r\n");
+                    }
+                }
+                else
+                {
+                    File.WriteAllText(mainCfg, targetLine + "\r\n");
                 }
                 return true;
             }
