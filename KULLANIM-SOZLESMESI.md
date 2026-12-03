@@ -40,6 +40,3 @@ Resmi sürümler tarusatolye sertifikasıyla imzalanabilir. Sertifikanın kendin
 
 ## 10. Değişiklikler ve Fesih
 Bu sözleşme güncellenebilir; güncel sürüm depoda yayımlanır. Sözleşmeye aykırı kullanım halinde kullanım hakkınız sona erer. Fesih halinde Uygulamayı kaldırırsınız.
-
-## 11. Uygulanacak Hukuk
-Bu sözleşmeye Türkiye Cumhuriyeti hukuku uygulanır. Uyuşmazlıklarda, tüketici mevzuatındaki zorunlu yetki kuralları saklı kalmak üzere İstanbul mahkemeleri ve icra daireleri yetkilidir.
