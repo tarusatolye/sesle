@@ -166,26 +166,48 @@ namespace Sesle
             Application app = new Application();
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+            ExportScreenshotsForLang(outDir, "tr", "");
+            ExportScreenshotsForLang(outDir, "en", "-en");
+            Console.WriteLine("Screenshots exported to " + outDir);
+        }
+
+        private static void LocalizeEqNamesForLang(AppSettings s, string lang)
+        {
+            if (s == null || s.EqProfiles == null || lang != "en") return;
+            foreach (EqProfile p in s.EqProfiles)
+            {
+                if (p.Name == "Düz") p.Name = "Flat";
+                else if (p.Name == "Derin Bas") p.Name = "Bass Boost";
+                else if (p.Name == "Net Vokal") p.Name = "Vocal Clear";
+                else if (p.Name == "Oyun") p.Name = "Game";
+                else if (p.Name == "Özel") p.Name = "Custom";
+            }
+        }
+
+        private static void ExportScreenshotsForLang(string outDir, string lang, string suffix)
+        {
+            Strings.Current = lang == "en" ? AppLanguage.English : AppLanguage.Turkish;
+
             AppSettings sTarus = SettingsManager.Load();
-            sTarus.Language = "tr";
+            sTarus.Language = lang;
             sTarus.FlyoutStyle = "tarus";
             if (string.IsNullOrEmpty(sTarus.ThemeMode) || sTarus.ThemeMode == "system") sTarus.ThemeMode = "karanlik";
+            LocalizeEqNamesForLang(sTarus, lang);
+
             TrayFlyoutWindow fTarus = new TrayFlyoutWindow(sTarus, 0, true);
-            SaveWindowContentPng(fTarus, fTarus.Width, 0, System.IO.Path.Combine(outDir, "sesle-flyout.png"));
+            SaveWindowContentPng(fTarus, fTarus.Width, 0, System.IO.Path.Combine(outDir, "sesle-flyout" + suffix + ".png"));
             fTarus.Close();
 
             AppSettings sWin = SettingsManager.Clone(sTarus);
             sWin.FlyoutStyle = "windows";
             TrayFlyoutWindow fWin = new TrayFlyoutWindow(sWin, 0, true);
-            SaveWindowContentPng(fWin, fWin.Width, 0, System.IO.Path.Combine(outDir, "sesle-windows.png"));
+            SaveWindowContentPng(fWin, fWin.Width, 0, System.IO.Path.Combine(outDir, "sesle-windows" + suffix + ".png"));
             fWin.Close();
 
             SesleAppWindow sw = new SesleAppWindow(sTarus, SesleTab.Equalizer, null, null);
             sw.SelectTab(SesleTab.Equalizer);
-            SaveWindowContentPng(sw, sw.Width > 0 ? sw.Width : 780, sw.Height > 0 ? sw.Height : 580, System.IO.Path.Combine(outDir, "sesle-eq.png"));
+            SaveWindowContentPng(sw, sw.Width > 0 ? sw.Width : 780, sw.Height > 0 ? sw.Height : 580, System.IO.Path.Combine(outDir, "sesle-eq" + suffix + ".png"));
             sw.Close();
-
-            Console.WriteLine("Screenshots exported to " + outDir);
         }
     }
 }

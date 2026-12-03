@@ -12,9 +12,9 @@
 
 | Tarus Style | Windows Style |
 |---|---|
-| ![Sesle Tarus Style](docs/screenshots/sesle-flyout.png) | ![Sesle Windows Style](docs/screenshots/sesle-windows.png) |
+| ![Sesle Tarus Style](docs/screenshots/sesle-flyout-en.png) | ![Sesle Windows Style](docs/screenshots/sesle-windows-en.png) |
 
-![Sesle 10-Band Equalizer](docs/screenshots/sesle-eq.png)
+![Sesle 10-Band Equalizer](docs/screenshots/sesle-eq-en.png)
 
 ## Key Features
 
