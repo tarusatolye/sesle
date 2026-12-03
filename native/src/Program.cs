@@ -24,6 +24,12 @@ namespace Sesle
                 return;
             }
 
+            if (args != null && args.Length >= 2 && args[0] == "--screenshots")
+            {
+                ExportScreenshots(args[1]);
+                return;
+            }
+
             if (args != null && args.Length >= 1 && args[0] == "--probe")
             {
                 AudioSnapshot snap = AudioEngine.GetSnapshot();
@@ -43,6 +49,12 @@ namespace Sesle
             if (args != null && args.Length >= 1 && args[0] == "--self-test")
             {
                 RunSelfTest();
+                return;
+            }
+
+            if (args != null && args.Length >= 2 && args[0] == "--screenshots")
+            {
+                ExportScreenshots(args[1]);
                 return;
             }
 
@@ -124,6 +136,56 @@ namespace Sesle
                 win.Close();
             }
             Console.WriteLine("Self-test OK (TrayFlyout + 6 SesleAppWindow tabs + 9 Tarus themes verified) | FlyoutWidth=" + flyout.Width);
+        }
+
+        private static void SaveWindowContentPng(Window win, double width, double height, string outPath)
+        {
+            FrameworkElement el = win.Content as FrameworkElement;
+            if (el == null) return;
+            win.ShowInTaskbar = false;
+            win.Left = -20000;
+            win.Top = -20000;
+            win.Show();
+            el.Measure(new Size(width, height > 0 ? height : 1200));
+            double h = height > 0 ? height : Math.Ceiling(el.DesiredSize.Height);
+            el.Arrange(new Rect(0, 0, width, h));
+            el.UpdateLayout();
+            var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                Math.Max(1, (int)Math.Ceiling(width)),
+                Math.Max(1, (int)h),
+                96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            rtb.Render(el);
+            var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(outPath));
+            using (var fs = System.IO.File.Create(outPath)) { enc.Save(fs); }
+        }
+
+        private static void ExportScreenshots(string outDir)
+        {
+            Application app = new Application();
+            app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+            AppSettings sTarus = SettingsManager.Load();
+            sTarus.Language = "tr";
+            sTarus.FlyoutStyle = "tarus";
+            if (string.IsNullOrEmpty(sTarus.ThemeMode) || sTarus.ThemeMode == "system") sTarus.ThemeMode = "karanlik";
+            TrayFlyoutWindow fTarus = new TrayFlyoutWindow(sTarus, 0, true);
+            SaveWindowContentPng(fTarus, fTarus.Width, 0, System.IO.Path.Combine(outDir, "sesle-flyout.png"));
+            fTarus.Close();
+
+            AppSettings sWin = SettingsManager.Clone(sTarus);
+            sWin.FlyoutStyle = "windows";
+            TrayFlyoutWindow fWin = new TrayFlyoutWindow(sWin, 0, true);
+            SaveWindowContentPng(fWin, fWin.Width, 0, System.IO.Path.Combine(outDir, "sesle-windows.png"));
+            fWin.Close();
+
+            SesleAppWindow sw = new SesleAppWindow(sTarus, SesleTab.Equalizer, null, null);
+            sw.SelectTab(SesleTab.Equalizer);
+            SaveWindowContentPng(sw, sw.Width > 0 ? sw.Width : 780, sw.Height > 0 ? sw.Height : 580, System.IO.Path.Combine(outDir, "sesle-eq.png"));
+            sw.Close();
+
+            Console.WriteLine("Screenshots exported to " + outDir);
         }
     }
 }
