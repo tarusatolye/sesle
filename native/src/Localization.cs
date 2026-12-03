@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 namespace Sesle
 {
@@ -105,6 +105,11 @@ namespace Sesle
             { "ThemeDesc", "Sistem teması Windows görev çubuğu rengini otomatik algılar; ayrıca Tarus temalarını seçebilirsiniz." },
             { "AccentColorLabel", "Vurgu rengi" },
             { "ThemeAccentDefault", "Tema varsayılanı" },
+            { "FlyoutStyleLabel", "Pencere stili" },
+            { "FlyoutStyleDesc", "Tepsi penceresinin görünümü: Tarus (varsayılan) veya Windows yerel stili." },
+            { "FlyoutStyleTarus", "Tarus" },
+            { "FlyoutStyleWindows", "Windows" },
+            { "WinFlyoutTitle", "Sesi Ayarla" },
             { "FlyoutOpacityLabel", "Pencere saydamlığı" },
             { "AboutTagline", "Tarus ses kontrol modülü · Windows WASAPI endpoint, uygulama mikseri, ön ayarlar, kısayollar ve Equalizer APO yönetimi." },
             { "AboutVersion", "Sürüm" },
@@ -237,6 +242,11 @@ namespace Sesle
             { "ThemeDesc", "System theme adapts to Windows taskbar automatically, or pick any Tarus palette." },
             { "AccentColorLabel", "Accent color" },
             { "ThemeAccentDefault", "Theme default" },
+            { "FlyoutStyleLabel", "Window style" },
+            { "FlyoutStyleDesc", "Tray flyout look: Tarus (default) or native Windows style." },
+            { "FlyoutStyleTarus", "Tarus" },
+            { "FlyoutStyleWindows", "Windows" },
+            { "WinFlyoutTitle", "Adjust Volume" },
             { "FlyoutOpacityLabel", "Flyout opacity" },
             { "AboutTagline", "Tarus audio utility · Windows WASAPI master volume, app mixer, presets, global hotkeys, and Equalizer APO control." },
             { "AboutVersion", "Version" },

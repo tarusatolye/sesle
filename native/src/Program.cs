@@ -104,6 +104,10 @@ namespace Sesle
             AppSettings s = SettingsManager.Load();
             Application app = new Application();
             TrayFlyoutWindow flyout = new TrayFlyoutWindow(s, 0, true);
+            AppSettings winFlyoutSettings = SettingsManager.Clone(s);
+            winFlyoutSettings.FlyoutStyle = "windows";
+            TrayFlyoutWindow winFlyout = new TrayFlyoutWindow(winFlyoutSettings, 0, true);
+            winFlyout.Close();
             string[] themes = { "system", "karanlik", "modern", "sage", "ocean", "forest", "sunset", "violet", "sand" };
             foreach (string th in themes)
             {

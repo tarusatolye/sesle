@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Web.Script.Serialization;
@@ -61,6 +61,7 @@ namespace Sesle
     {
         public string Language { get; set; }
         public string ThemeMode { get; set; }
+        public string FlyoutStyle { get; set; }
         public string AccentColorHex { get; set; }
         public bool StartWithWindows { get; set; }
         public bool StartInTray { get; set; }
@@ -92,6 +93,7 @@ namespace Sesle
         {
             Language = "tr";
             ThemeMode = "system";
+            FlyoutStyle = "tarus";
             AccentColorHex = "";
             StartWithWindows = false;
             StartInTray = true;
@@ -122,6 +124,15 @@ namespace Sesle
 
         public static string GetConfigPath()
         {
+            try
+            {
+                string exeDir = AppDomain.CurrentDomain.BaseDirectory;
+                if (!string.IsNullOrEmpty(exeDir) && File.Exists(Path.Combine(exeDir, "portable.flag")))
+                {
+                    return Path.Combine(exeDir, "data", "settings.json");
+                }
+            }
+            catch { }
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             return Path.Combine(appData, "Sesle", "settings.json");
         }
@@ -132,6 +143,7 @@ namespace Sesle
             {
                 Language = "tr",
                 ThemeMode = "system",
+                FlyoutStyle = "tarus",
                 AccentColorHex = "",
                 StartWithWindows = false,
                 StartInTray = true,
@@ -230,6 +242,7 @@ namespace Sesle
                     {
                         if (string.IsNullOrEmpty(loaded.Language)) loaded.Language = def.Language;
                         if (string.IsNullOrEmpty(loaded.ThemeMode)) loaded.ThemeMode = def.ThemeMode;
+                        if (loaded.FlyoutStyle != "windows") loaded.FlyoutStyle = "tarus";
                         if (!raw.Contains("\"ShowTrayIcon\"")) loaded.ShowTrayIcon = true;
                         if (!raw.Contains("\"AutoHideFlyout\"")) loaded.AutoHideFlyout = true;
                         if (!raw.Contains("\"ShowBrieflyOnLevelChange\"")) loaded.ShowBrieflyOnLevelChange = true;

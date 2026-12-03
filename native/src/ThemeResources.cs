@@ -118,6 +118,76 @@ namespace Sesle
         </Setter>
     </Style>
 
+    <!-- Windows 11 / Twinkle Tray Vertical Pill Slider Thumb -->
+    <Style x:Key='WinSliderThumb' TargetType='Thumb'>
+        <Setter Property='Width' Value='8'/>
+        <Setter Property='Height' Value='22'/>
+        <Setter Property='SnapsToDevicePixels' Value='True'/>
+        <Setter Property='Cursor' Value='Hand'/>
+        <Setter Property='Template'>
+            <Setter.Value>
+                <ControlTemplate TargetType='Thumb'>
+                    <Border x:Name='Pill' Width='8' Height='22' CornerRadius='4' Background='{ACCENT}'/>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property='IsMouseOver' Value='True'>
+                            <Setter TargetName='Pill' Property='Background' Value='{ACCENT_HOVER}'/>
+                        </Trigger>
+                        <Trigger Property='IsDragging' Value='True'>
+                            <Setter TargetName='Pill' Property='Opacity' Value='0.85'/>
+                        </Trigger>
+                        <Trigger Property='IsEnabled' Value='False'>
+                            <Setter TargetName='Pill' Property='Opacity' Value='0.45'/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Windows 11 / Twinkle Tray Thin Track Slider -->
+    <Style x:Key='WinSliderStyle' TargetType='Slider'>
+        <Setter Property='Height' Value='24'/>
+        <Setter Property='IsMoveToPointEnabled' Value='True'/>
+        <Setter Property='SnapsToDevicePixels' Value='True'/>
+        <Setter Property='Template'>
+            <Setter.Value>
+                <ControlTemplate TargetType='Slider'>
+                    <Grid VerticalAlignment='Center' Background='Transparent'>
+                        <Border Height='2' CornerRadius='1' Background='{TRACK_UNFILLED}' VerticalAlignment='Center'/>
+                        <Track x:Name='PART_Track' VerticalAlignment='Center'>
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command='Slider.DecreaseLarge' Focusable='False' Cursor='Hand'>
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType='RepeatButton'>
+                                            <Border Height='2' CornerRadius='1,0,0,1' VerticalAlignment='Center' Background='{ACCENT}'/>
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command='Slider.IncreaseLarge' Focusable='False' Cursor='Hand'>
+                                    <RepeatButton.Template>
+                                        <ControlTemplate TargetType='RepeatButton'>
+                                            <Border Height='18' Background='Transparent'/>
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Style='{StaticResource WinSliderThumb}'/>
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property='IsEnabled' Value='False'>
+                            <Setter Property='Opacity' Value='0.42'/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Warm-to-Cool Gradient Slider (Color Temperature) -->
     <Style x:Key='TempSliderStyle' TargetType='Slider'>
         <Setter Property='Height' Value='24'/>

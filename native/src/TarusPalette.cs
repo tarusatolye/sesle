@@ -176,6 +176,50 @@ namespace Sesle
             return fallback;
         }
 
+        public static bool IsWindowsAppsLight()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", false))
+                {
+                    if (key != null)
+                    {
+                        object val = key.GetValue("AppsUseLightTheme");
+                        if (val != null) return Convert.ToInt32(val) == 1;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>Windows-native flyout palette: follows Windows app light/dark mode and system accent.</summary>
+        public static TarusPalette CreateWindows(string accentOverrideHex)
+        {
+            TarusPalette p = new TarusPalette();
+            p.ThemeId = "windows";
+            bool light = IsWindowsAppsLight();
+            Color acc = ReadWindowsAccentColor(Rgb(0, 120, 212));
+            if (light)
+            {
+                BuildFromTokens(p, true,
+                    Rgb(243, 243, 243), Rgb(243, 243, 243), Rgb(255, 255, 255),
+                    Rgb(204, 204, 204), Rgb(26, 26, 26), Rgb(64, 64, 64), Rgb(96, 96, 96),
+                    acc, acc, Rgb(16, 124, 16), accentOverrideHex);
+                p.TrackUnfilled = Rgb(140, 140, 140);
+            }
+            else
+            {
+                BuildFromTokens(p, false,
+                    Rgb(32, 32, 32), Rgb(32, 32, 32), Rgb(45, 45, 45),
+                    Rgb(66, 66, 66), Rgb(255, 255, 255), Rgb(224, 224, 224), Rgb(157, 157, 157),
+                    acc, acc, Rgb(108, 203, 95), accentOverrideHex);
+                p.TrackUnfilled = Rgb(118, 118, 118);
+            }
+            return p;
+        }
+
         public static TarusPalette Create(string themeMode, string accentOverrideHex)
         {
             string id = NormalizeThemeId(themeMode);

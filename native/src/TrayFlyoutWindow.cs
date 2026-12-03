@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
@@ -140,7 +140,7 @@ namespace Sesle
             SetupTrayIcon();
             ApplyActiveEqToEngine();
             RebuildUi();
-            _osdPopup = new OsdPopupWindow(_pal);
+            _osdPopup = new OsdPopupWindow(_pal) { WindowsStyle = IsWindowsStyle };
 
             _mouseHook = new GlobalMouseHook();
             _mouseHook.AttachTrayIcon(_trayIcon);
@@ -155,6 +155,18 @@ namespace Sesle
                 _lastObservedVol = _audio.MasterVolume;
                 _lastObservedMuted = _audio.MasterMuted;
             }
+        }
+
+        private bool IsWindowsStyle
+        {
+            get { return _settings != null && string.Equals(_settings.FlyoutStyle, "windows", StringComparison.OrdinalIgnoreCase); }
+        }
+
+        private TarusPalette CreateFlyoutPalette()
+        {
+            return IsWindowsStyle
+                ? TarusPalette.CreateWindows(_settings != null ? _settings.AccentColorHex : null)
+                : TarusPalette.Create(_settings != null ? (_settings.ThemeMode ?? "system") : "system", _settings != null ? _settings.AccentColorHex : null);
         }
 
         private double GetTargetFlyoutOpacity()
@@ -275,7 +287,9 @@ namespace Sesle
                             }
                             if (w.ValText != null)
                             {
-                                w.ValText.Text = sess.Muted ? Strings.Get("Muted") : (sess.Volume + "%");
+                                bool winStyle = IsWindowsStyle;
+                                w.ValText.Text = sess.Muted ? Strings.Get("Muted") : (winStyle ? sess.Volume.ToString() : (sess.Volume + "%"));
+                                if (winStyle) w.ValText.FontSize = sess.Muted ? 11.5 : 17;
                             }
                         }
                     }
@@ -296,7 +310,9 @@ namespace Sesle
         {
             if (_masterValText != null)
             {
-                _masterValText.Text = muted ? Strings.Get("Muted") : (volume + "%");
+                bool winStyle = IsWindowsStyle;
+                _masterValText.Text = muted ? Strings.Get("Muted") : (winStyle ? volume.ToString() : (volume + "%"));
+                if (winStyle) _masterValText.FontSize = muted ? 12 : 21;
             }
             if (_masterIconView != null && _pal != null)
             {
@@ -574,7 +590,7 @@ namespace Sesle
         private void RebuildTrayMenu()
         {
             if (_trayIcon == null) return;
-            _pal = TarusPalette.Create(_settings.ThemeMode ?? "system", _settings.AccentColorHex);
+            _pal = CreateFlyoutPalette();
             Forms.ContextMenuStrip menu = new Forms.ContextMenuStrip
             {
                 Renderer = new TarusTrayMenuRenderer(_pal),
@@ -622,7 +638,9 @@ namespace Sesle
 
         private void RebuildUi()
         {
-            _pal = TarusPalette.Create(_settings.ThemeMode, _settings.AccentColorHex);
+            bool winStyle = IsWindowsStyle;
+            _pal = CreateFlyoutPalette();
+            if (_osdPopup != null) _osdPopup.WindowsStyle = winStyle;
             Resources.MergedDictionaries.Clear();
             Resources.MergedDictionaries.Add(ThemeResources.CreateResourceDictionary(_pal));
             _sessionRows.Clear();
@@ -631,71 +649,88 @@ namespace Sesle
             Grid root = new Grid { Margin = new Thickness(12) };
             _cardBorder = new Border
             {
-                CornerRadius = new CornerRadius(10),
+                CornerRadius = new CornerRadius(winStyle ? 6 : 10),
                 Background = new SolidColorBrush(_pal.WindowBg),
                 BorderBrush = new SolidColorBrush(_pal.WindowBorder),
                 BorderThickness = new Thickness(1),
                 Effect = new DropShadowEffect
                 {
-                    BlurRadius = 16,
-                    ShadowDepth = 4,
-                    Opacity = _pal.IsLight ? 0.18 : 0.48,
+                    BlurRadius = winStyle ? 12 : 16,
+                    ShadowDepth = winStyle ? 2 : 4,
+                    Opacity = winStyle ? (_pal.IsLight ? 0.14 : 0.34) : (_pal.IsLight ? 0.18 : 0.48),
                     Color = Colors.Black
                 }
             };
 
             Grid overlayWrap = new Grid();
-            StackPanel stack = new StackPanel { Margin = new Thickness(14, 12, 14, 14) };
+            StackPanel stack = new StackPanel { Margin = winStyle ? new Thickness(16, 14, 16, 14) : new Thickness(14, 12, 14, 14) };
 
-            // Header matching Parla MainWindow
-            Grid header = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            // Header
+            Grid header = new Grid { Margin = new Thickness(0, 0, 0, winStyle ? 14 : 12) };
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            Image iconImg = new Image
+            if (!winStyle)
             {
-                Source = IconFactory.CreateWpfAppIcon(64),
-                Width = 18,
-                Height = 18,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0)
-            };
-            RenderOptions.SetBitmapScalingMode(iconImg, BitmapScalingMode.Fant);
-            Grid.SetColumn(iconImg, 0);
-            header.Children.Add(iconImg);
-
-            StackPanel titleArea = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            titleArea.Children.Add(new TextBlock
-            {
-                Text = "Sesle",
-                Foreground = new SolidColorBrush(_pal.TextWhite),
-                FontSize = 14,
-                FontWeight = FontWeights.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            Border modeBadge = new Border
-            {
-                CornerRadius = new CornerRadius(4),
-                Background = new SolidColorBrush(Color.FromArgb(40, _pal.Accent.R, _pal.Accent.G, _pal.Accent.B)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(90, _pal.Accent.R, _pal.Accent.G, _pal.Accent.B)),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(5, 1, 5, 1),
-                Margin = new Thickness(8, 1, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Visibility = (_settings == null || _settings.ShowModeBadge) ? Visibility.Visible : Visibility.Collapsed,
-                Child = new TextBlock
+                Image iconImg = new Image
                 {
-                    Text = _audio.EqualizerAvailable ? "APO" : "WASAPI",
-                    Foreground = new SolidColorBrush(_pal.LinkBlue),
-                    FontFamily = TarusPalette.MonoFont,
-                    FontSize = 10,
-                    FontWeight = FontWeights.Medium
-                }
-            };
-            titleArea.Children.Add(modeBadge);
-            Grid.SetColumn(titleArea, 1);
-            header.Children.Add(titleArea);
+                    Source = IconFactory.CreateWpfAppIcon(64),
+                    Width = 18,
+                    Height = 18,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 8, 0)
+                };
+                RenderOptions.SetBitmapScalingMode(iconImg, BitmapScalingMode.Fant);
+                Grid.SetColumn(iconImg, 0);
+                header.Children.Add(iconImg);
+
+                StackPanel titleArea = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                titleArea.Children.Add(new TextBlock
+                {
+                    Text = "Sesle",
+                    Foreground = new SolidColorBrush(_pal.TextWhite),
+                    FontSize = 14,
+                    FontWeight = FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                Border modeBadge = new Border
+                {
+                    CornerRadius = new CornerRadius(4),
+                    Background = new SolidColorBrush(Color.FromArgb(40, _pal.Accent.R, _pal.Accent.G, _pal.Accent.B)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(90, _pal.Accent.R, _pal.Accent.G, _pal.Accent.B)),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(5, 1, 5, 1),
+                    Margin = new Thickness(8, 1, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Visibility = (_settings == null || _settings.ShowModeBadge) ? Visibility.Visible : Visibility.Collapsed,
+                    Child = new TextBlock
+                    {
+                        Text = _audio.EqualizerAvailable ? "APO" : "WASAPI",
+                        Foreground = new SolidColorBrush(_pal.LinkBlue),
+                        FontFamily = TarusPalette.MonoFont,
+                        FontSize = 10,
+                        FontWeight = FontWeights.Medium
+                    }
+                };
+                titleArea.Children.Add(modeBadge);
+                Grid.SetColumn(titleArea, 1);
+                header.Children.Add(titleArea);
+            }
+            else
+            {
+                TextBlock winTitle = new TextBlock
+                {
+                    Text = Strings.Get("WinFlyoutTitle"),
+                    Foreground = new SolidColorBrush(_pal.TextWhite),
+                    FontSize = 16,
+                    FontWeight = FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(winTitle, 0);
+                Grid.SetColumnSpan(winTitle, 2);
+                header.Children.Add(winTitle);
+            }
 
             StackPanel btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             _settingsBtn = MakeHeaderBtn("M 10.02,5.08 L 10.21,1.86 L 13.79,1.86 L 13.98,5.08 A 7.2,7.2 0 0 1 17,6.82 L 19.89,5.38 L 21.68,8.48 L 18.99,10.26 A 7.2,7.2 0 0 1 18.99,13.74 L 21.68,15.52 L 19.89,18.62 L 17,17.18 A 7.2,7.2 0 0 1 13.98,18.92 L 13.79,22.14 L 10.21,22.14 L 10.02,18.92 A 7.2,7.2 0 0 1 7,17.18 L 4.11,18.62 L 2.32,15.52 L 5.01,13.74 A 7.2,7.2 0 0 1 5.01,10.26 L 2.32,8.48 L 4.11,5.38 L 7,6.82 A 7.2,7.2 0 0 1 10.02,5.08 Z M 15.2,12 A 3.2,3.2 0 1 0 8.8,12 A 3.2,3.2 0 1 0 15.2,12");
@@ -723,14 +758,25 @@ namespace Sesle
             _refreshBtn.ToolTip = Strings.Get("RefreshTooltip");
             _refreshBtn.Click += delegate { RefreshAudioAndRebuild(); };
 
-            Button minBtn = MakeHeaderBtn("M3,8 L13,8");
-            minBtn.Margin = new Thickness(2, 0, 0, 0);
-            minBtn.Click += delegate { Hide(); };
-
-            btns.Children.Add(_settingsBtn);
-            btns.Children.Add(_filterBtn);
-            btns.Children.Add(_refreshBtn);
-            btns.Children.Add(minBtn);
+            if (winStyle)
+            {
+                _filterBtn.Margin = new Thickness(0, 0, 2, 0);
+                _refreshBtn.Margin = new Thickness(2, 0, 2, 0);
+                _settingsBtn.Margin = new Thickness(2, 0, 0, 0);
+                btns.Children.Add(_filterBtn);
+                btns.Children.Add(_refreshBtn);
+                btns.Children.Add(_settingsBtn);
+            }
+            else
+            {
+                Button minBtn = MakeHeaderBtn("M3,8 L13,8");
+                minBtn.Margin = new Thickness(2, 0, 0, 0);
+                minBtn.Click += delegate { Hide(); };
+                btns.Children.Add(_settingsBtn);
+                btns.Children.Add(_filterBtn);
+                btns.Children.Add(_refreshBtn);
+                btns.Children.Add(minBtn);
+            }
             Grid.SetColumn(btns, 2);
             header.Children.Add(btns);
             stack.Children.Add(header);
@@ -761,37 +807,11 @@ namespace Sesle
                 };
                 _devicesSection.Children.Add(db);
             }
-            stack.Children.Add(_devicesSection);
 
             // 2. Master Volume slider + dynamic crisp speaker icon (0/1/2/3 waves)
             _masterSection = new StackPanel { Margin = new Thickness(0, 0, 0, 12), Visibility = _settings.ShowMasterInFlyout ? Visibility.Visible : Visibility.Collapsed };
-            Grid mh = new Grid { Margin = new Thickness(0, 0, 0, 4) };
-            mh.Children.Add(new TextBlock
-            {
-                Text = Strings.Get("MasterVolume"),
-                Foreground = new SolidColorBrush(_pal.TextPrimary),
-                FontSize = 12.5,
-                FontWeight = FontWeights.Medium,
-                HorizontalAlignment = HorizontalAlignment.Left
-            });
-            TextBlock mv = new TextBlock
-            {
-                Text = _audio.MasterMuted ? Strings.Get("Muted") : (_audio.MasterVolume + "%"),
-                Foreground = new SolidColorBrush(_pal.LinkBlue),
-                FontFamily = TarusPalette.MonoFont,
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                HorizontalAlignment = HorizontalAlignment.Right
-            };
-            mh.Children.Add(mv);
-            _masterSection.Children.Add(mh);
-
-            Grid mc = new Grid();
-            mc.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            mc.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
             _masterIconView = IconFactory.CreateSpeakerView(
-                14,
+                winStyle ? 16 : 14,
                 _audio.MasterVolume,
                 _audio.MasterMuted,
                 new SolidColorBrush(_pal.TextPrimary),
@@ -800,18 +820,30 @@ namespace Sesle
             Button mm = new Button
             {
                 Content = _masterIconView,
-                Style = (Style)FindResource("SecondaryActionButton"),
-                Width = 28,
+                Style = (Style)FindResource(winStyle ? "HeaderIconButton" : "SecondaryActionButton"),
+                Width = winStyle ? 24 : 28,
                 Height = 24,
                 Padding = new Thickness(0),
-                Margin = new Thickness(0, 0, 8, 0)
+                Margin = new Thickness(0, 0, 8, 0),
+                ToolTip = _audio.MasterMuted ? Strings.Get("UnmuteMaster") : Strings.Get("MuteMaster")
             };
             Slider ms = new Slider
             {
                 Minimum = 0,
                 Maximum = 100,
                 Value = _audio.MasterVolume,
-                Style = (Style)FindResource("BlueSliderStyle")
+                Style = (Style)FindResource(winStyle ? "WinSliderStyle" : "BlueSliderStyle"),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            TextBlock mv = new TextBlock
+            {
+                Text = _audio.MasterMuted ? Strings.Get("Muted") : (winStyle ? _audio.MasterVolume.ToString() : (_audio.MasterVolume + "%")),
+                Foreground = new SolidColorBrush(winStyle ? _pal.TextWhite : _pal.LinkBlue),
+                FontFamily = winStyle ? TarusPalette.UiFont : TarusPalette.MonoFont,
+                FontSize = winStyle ? (_audio.MasterMuted ? 12 : 21) : 12,
+                FontWeight = winStyle ? FontWeights.Normal : FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center
             };
             _masterSlider = ms;
             _masterValText = mv;
@@ -847,12 +879,63 @@ namespace Sesle
                 ms.Value = Math.Max(0, Math.Min(100, ms.Value + delta));
                 e.Handled = true;
             };
-            Grid.SetColumn(mm, 0);
-            Grid.SetColumn(ms, 1);
-            mc.Children.Add(mm);
-            mc.Children.Add(ms);
-            _masterSection.Children.Add(mc);
-            stack.Children.Add(_masterSection);
+
+            if (winStyle)
+            {
+                string devName = ResolveActiveDeviceName();
+                if (string.IsNullOrEmpty(devName)) devName = Strings.Get("MasterVolume");
+
+                Grid mhWin = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+                mhWin.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                mhWin.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                Grid.SetColumn(mm, 0);
+                mhWin.Children.Add(mm);
+                TextBlock devLabel = new TextBlock
+                {
+                    Text = devName,
+                    Foreground = new SolidColorBrush(_pal.TextPrimary),
+                    FontSize = 13,
+                    FontWeight = FontWeights.Normal,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(devLabel, 1);
+                mhWin.Children.Add(devLabel);
+                _masterSection.Children.Add(mhWin);
+
+                Grid mcWin = new Grid();
+                mcWin.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                mcWin.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 42 });
+                Grid.SetColumn(ms, 0);
+                mv.Margin = new Thickness(12, 0, 0, 0);
+                Grid.SetColumn(mv, 1);
+                mcWin.Children.Add(ms);
+                mcWin.Children.Add(mv);
+                _masterSection.Children.Add(mcWin);
+            }
+            else
+            {
+                Grid mh = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+                mh.Children.Add(new TextBlock
+                {
+                    Text = Strings.Get("MasterVolume"),
+                    Foreground = new SolidColorBrush(_pal.TextPrimary),
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.Medium,
+                    HorizontalAlignment = HorizontalAlignment.Left
+                });
+                mh.Children.Add(mv);
+                _masterSection.Children.Add(mh);
+
+                Grid mc = new Grid();
+                mc.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                mc.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                Grid.SetColumn(mm, 0);
+                Grid.SetColumn(ms, 1);
+                mc.Children.Add(mm);
+                mc.Children.Add(ms);
+                _masterSection.Children.Add(mc);
+            }
 
             // 3. Per-app compact mixer
             _appsSection = new StackPanel { Margin = new Thickness(0, 0, 0, 12), Visibility = _settings.ShowAppsInFlyout ? Visibility.Visible : Visibility.Collapsed };
@@ -870,33 +953,24 @@ namespace Sesle
                 if (shown >= 5) break;
                 shown++;
                 AudioSessionItem cs = sess;
-                StackPanel row = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
-                Grid ah = new Grid();
-                ah.Children.Add(new TextBlock
-                {
-                    Text = cs.Name,
-                    Foreground = new SolidColorBrush(_pal.TextPrimary),
-                    FontSize = 11.5,
-                    HorizontalAlignment = HorizontalAlignment.Left
-                });
+                StackPanel row = new StackPanel { Margin = new Thickness(0, 0, 0, winStyle ? 8 : 6) };
                 TextBlock av = new TextBlock
                 {
-                    Text = cs.Muted ? Strings.Get("Muted") : (cs.Volume + "%"),
-                    Foreground = new SolidColorBrush(_pal.TextMuted),
-                    FontFamily = TarusPalette.MonoFont,
-                    FontSize = 11,
-                    HorizontalAlignment = HorizontalAlignment.Right
+                    Text = cs.Muted ? Strings.Get("Muted") : (winStyle ? cs.Volume.ToString() : (cs.Volume + "%")),
+                    Foreground = new SolidColorBrush(winStyle ? _pal.TextPrimary : _pal.TextMuted),
+                    FontFamily = winStyle ? TarusPalette.UiFont : TarusPalette.MonoFont,
+                    FontSize = winStyle ? (cs.Muted ? 11.5 : 17) : 11,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center
                 };
-                ah.Children.Add(av);
-                row.Children.Add(ah);
-
                 Slider aslider = new Slider
                 {
                     Minimum = 0,
                     Maximum = 100,
                     Value = cs.Volume,
-                    Style = (Style)FindResource("BlueSliderStyle"),
-                    Height = 20
+                    Style = (Style)FindResource(winStyle ? "WinSliderStyle" : "BlueSliderStyle"),
+                    Height = winStyle ? 22 : 20,
+                    VerticalAlignment = VerticalAlignment.Center
                 };
                 aslider.ValueChanged += delegate(object s, RoutedPropertyChangedEventArgs<double> e)
                 {
@@ -905,7 +979,8 @@ namespace Sesle
                     cs.Volume = v;
                     cs.Muted = false;
                     AudioEngine.SetSessionVolume(cs.Id, v, false);
-                    av.Text = v + "%";
+                    av.Text = winStyle ? v.ToString() : (v + "%");
+                    if (winStyle) av.FontSize = 17;
                 };
                 row.PreviewMouseWheel += delegate(object s, MouseWheelEventArgs e)
                 {
@@ -915,7 +990,41 @@ namespace Sesle
                     e.Handled = true;
                 };
                 _sessionRows[cs.Id] = new SessionRowWidgets { SessionId = cs.Id, VolSlider = aslider, ValText = av };
-                row.Children.Add(aslider);
+
+                if (winStyle)
+                {
+                    row.Children.Add(new TextBlock
+                    {
+                        Text = cs.Name,
+                        Foreground = new SolidColorBrush(_pal.TextPrimary),
+                        FontSize = 12.5,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        Margin = new Thickness(0, 0, 0, 2)
+                    });
+                    Grid acWin = new Grid();
+                    acWin.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    acWin.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 42 });
+                    Grid.SetColumn(aslider, 0);
+                    av.Margin = new Thickness(12, 0, 0, 0);
+                    Grid.SetColumn(av, 1);
+                    acWin.Children.Add(aslider);
+                    acWin.Children.Add(av);
+                    row.Children.Add(acWin);
+                }
+                else
+                {
+                    Grid ah = new Grid();
+                    ah.Children.Add(new TextBlock
+                    {
+                        Text = cs.Name,
+                        Foreground = new SolidColorBrush(_pal.TextPrimary),
+                        FontSize = 11.5,
+                        HorizontalAlignment = HorizontalAlignment.Left
+                    });
+                    ah.Children.Add(av);
+                    row.Children.Add(ah);
+                    row.Children.Add(aslider);
+                }
                 _appsSection.Children.Add(row);
             }
             if (shown == 0)
@@ -927,7 +1036,19 @@ namespace Sesle
                     FontSize = 11
                 });
             }
-            stack.Children.Add(_appsSection);
+
+            if (winStyle)
+            {
+                stack.Children.Add(_masterSection);
+                stack.Children.Add(_appsSection);
+                stack.Children.Add(_devicesSection);
+            }
+            else
+            {
+                stack.Children.Add(_devicesSection);
+                stack.Children.Add(_masterSection);
+                stack.Children.Add(_appsSection);
+            }
 
             // 4. EQ Mode chips + Enable/Disable switch + Custom ("Özel") fast switching
             _eqSection = new StackPanel { Visibility = _settings.ShowEqInFlyout ? Visibility.Visible : Visibility.Collapsed };
@@ -1086,7 +1207,7 @@ namespace Sesle
                 Background = new SolidColorBrush(_pal.CardBg),
                 BorderBrush = new SolidColorBrush(_pal.WindowBorder),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
+                CornerRadius = new CornerRadius(IsWindowsStyle ? 6 : 8),
                 Padding = new Thickness(12, 10, 12, 10),
                 MinWidth = 172,
                 Margin = new Thickness(6),

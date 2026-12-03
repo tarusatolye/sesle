@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
@@ -2384,6 +2384,25 @@ namespace Sesle
 
                 _contentStack.Children.Add(CreateContentDivider());
 
+                // Flyout window style: Tarus / Windows
+                _contentStack.Children.Add(CreateGroupTitle(Strings.Get("FlyoutStyleLabel"), Strings.Get("FlyoutStyleDesc")));
+                StackPanel stylePills = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 14) };
+                stylePills.Children.Add(CreateChoicePill(Strings.Get("FlyoutStyleTarus"), _draft.FlyoutStyle != "windows", delegate
+                {
+                    _draft.FlyoutStyle = "tarus";
+                    Commit();
+                    RebuildThemeAndShell(true);
+                }));
+                stylePills.Children.Add(CreateChoicePill(Strings.Get("FlyoutStyleWindows"), _draft.FlyoutStyle == "windows", delegate
+                {
+                    _draft.FlyoutStyle = "windows";
+                    Commit();
+                    RebuildThemeAndShell(true);
+                }));
+                _contentStack.Children.Add(stylePills);
+
+                _contentStack.Children.Add(CreateContentDivider());
+
                 // 2. Language selector
                 _contentStack.Children.Add(CreateGroupTitle(Strings.Get("LanguageLabel"), Strings.Get("LanguageDesc")));
                 StackPanel langPills = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 14) };
@@ -2732,8 +2751,18 @@ namespace Sesle
                 Margin = new Thickness(0, 0, 0, 4)
             };
             mailBtn.Click += delegate { try { Process.Start(new ProcessStartInfo("mailto:yazilim@tarus.tr") { UseShellExecute = true }); } catch { } };
+            Button eulaBtn = new Button
+            {
+                Style = (Style)FindResource("SecondaryActionButton"),
+                Content = "Kullanım Sözleşmesi",
+                Height = 26,
+                Padding = new Thickness(10, 0, 10, 0),
+                Margin = new Thickness(0, 0, 6, 4)
+            };
+            eulaBtn.Click += delegate { try { Process.Start(new ProcessStartInfo("https://github.com/tarusatolye/sesle/blob/main/KULLANIM-SOZLESMESI.md") { UseShellExecute = true }); } catch { } };
             linksRow.Children.Add(webBtn);
             linksRow.Children.Add(mailBtn);
+            linksRow.Children.Add(eulaBtn);
             webStack.Children.Add(linksRow);
 
             Border contactCard = new Border

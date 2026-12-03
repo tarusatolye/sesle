@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -157,6 +157,8 @@ namespace Sesle
             };
         }
 
+        public bool WindowsStyle { get; set; }
+
         public void ShowVolume(TarusPalette pal, string label, int pct, bool muted)
         {
             ShowVolume(pal, _opacityFactor, label, null, pct, muted);
@@ -180,6 +182,9 @@ namespace Sesle
         private void ShowCore(TarusPalette pal, double opacityFactor, bool isMode, string label, string detailText, int pct, bool muted)
         {
             _pal = pal ?? _pal;
+            _card.CornerRadius = new CornerRadius(WindowsStyle ? 4 : 10);
+            _trackBorder.CornerRadius = new CornerRadius(WindowsStyle ? 1 : 3);
+            _fillBorder.CornerRadius = new CornerRadius(WindowsStyle ? 1 : 3);
             _opacityFactor = Math.Max(0.45, Math.Min(1.0, opacityFactor));
             Color bg = _pal.WindowBg;
             byte a = (byte)Math.Round(255.0 * Math.Max(0.72, Math.Min(0.98, _opacityFactor)));
