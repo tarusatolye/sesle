@@ -35,6 +35,16 @@ powershell -ExecutionPolicy Bypass -File .\native\build.ps1
 .\native\dist\Sesle.exe --self-test
 ```
 
+## macOS
+
+Tauri sürümü macOS 11+ üzerinde çalışır: ana ses, çıkış cihazı listesi ve değiştirme (CoreAudio). macOS uygulama bazlı ses ve sistem geneli ekolayzırı desteklemez; bu bölümler macOS'ta boş/pasif kalır.
+
+```bash
+npm install
+npm run tauri build -- --bundles app
+src-tauri/target/release/bundle/macos/Sesle.app/Contents/MacOS/sesle --probe
+```
+
 ## Kullanım Sözleşmesi ve Lisans
 
 - Kullanım koşulları ve sorumluluk reddi: [KULLANIM-SOZLESMESI.md](KULLANIM-SOZLESMESI.md)

@@ -35,6 +35,16 @@ powershell -ExecutionPolicy Bypass -File .\native\build.ps1
 .\native\dist\Sesle.exe --self-test
 ```
 
+## macOS
+
+The Tauri build runs on macOS 11+: master volume plus output device listing and switching (CoreAudio). macOS has no per-app volume or system-wide EQ API, so those sections stay empty/disabled there.
+
+```bash
+npm install
+npm run tauri build -- --bundles app
+src-tauri/target/release/bundle/macos/Sesle.app/Contents/MacOS/sesle --probe
+```
+
 ## User Agreement & License
 
 - Terms & Disclaimer (TR): [KULLANIM-SOZLESMESI.md](KULLANIM-SOZLESMESI.md)

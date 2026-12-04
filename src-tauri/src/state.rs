@@ -157,6 +157,26 @@ pub fn apply_windows_startup(enabled: bool) {
             }
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        // Login item via a per-user LaunchAgent.
+        if let Some(home) = std::env::var_os("HOME") {
+            let dir = std::path::Path::new(&home).join("Library/LaunchAgents");
+            let plist = dir.join("tr.tarus.sesle.plist");
+            if enabled {
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = std::fs::create_dir_all(&dir);
+                    let body = format!(
+                        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>tr.tarus.sesle</string>\n<key>ProgramArguments</key><array><string>{}</string></array>\n<key>RunAtLoad</key><true/>\n</dict></plist>\n",
+                        exe.to_string_lossy()
+                    );
+                    let _ = std::fs::write(&plist, body);
+                }
+            } else {
+                let _ = std::fs::remove_file(&plist);
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let _ = enabled;
 }
