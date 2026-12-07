@@ -2259,6 +2259,46 @@ namespace Sesle
                     _draft.ShowBrieflyOnLevelChange = v;
                     Commit();
                 }));
+
+                int scrollStep = (_draft.TrayScrollStep >= 1 && _draft.TrayScrollStep <= 25) ? _draft.TrayScrollStep : 5;
+                StackPanel scrollRow = new StackPanel { Margin = new Thickness(0, 8, 0, 4) };
+                Grid scrollHead = new Grid();
+                scrollHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                scrollHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                scrollHead.Children.Add(new TextBlock
+                {
+                    Text = Strings.Get("TrayScrollStepLabel"),
+                    Foreground = new SolidColorBrush(_pal.TextPrimary),
+                    FontSize = 12
+                });
+                TextBlock scrollTxt = new TextBlock
+                {
+                    Text = scrollStep + "%",
+                    Foreground = new SolidColorBrush(_pal.TextWhite),
+                    FontFamily = TarusPalette.MonoFont,
+                    FontSize = 12
+                };
+                Grid.SetColumn(scrollTxt, 1);
+                scrollHead.Children.Add(scrollTxt);
+                scrollRow.Children.Add(scrollHead);
+                Slider scrollSlider = new Slider
+                {
+                    Minimum = 1,
+                    Maximum = 25,
+                    Value = scrollStep,
+                    Style = (Style)FindResource("BlueSliderStyle"),
+                    Margin = new Thickness(0, 2, 0, 0)
+                };
+                scrollSlider.ValueChanged += delegate(object s, RoutedPropertyChangedEventArgs<double> e)
+                {
+                    int v = (int)Math.Round(e.NewValue);
+                    _draft.TrayScrollStep = v;
+                    scrollTxt.Text = v + "%";
+                    Commit();
+                };
+                scrollRow.Children.Add(scrollSlider);
+                appSp.Children.Add(scrollRow);
+
                 appCard.Child = appSp;
                 _contentStack.Children.Add(appCard);
 

@@ -74,6 +74,7 @@ namespace Sesle
         public bool EnableAppRules { get; set; }
         public bool EqualizerEnabled { get; set; }
         public int FlyoutOpacity { get; set; }
+        public int TrayScrollStep { get; set; }
         public string TestAudioFilePath { get; set; }
 
         public bool ShowMasterInFlyout { get; set; }
@@ -106,6 +107,7 @@ namespace Sesle
             EnableAppRules = true;
             EqualizerEnabled = true;
             FlyoutOpacity = 100;
+            TrayScrollStep = 5;
             TestAudioFilePath = "";
             ShowMasterInFlyout = true;
             ShowDevicesInFlyout = true;
@@ -156,6 +158,7 @@ namespace Sesle
                 EnableAppRules = true,
                 EqualizerEnabled = true,
                 FlyoutOpacity = 100,
+                TrayScrollStep = 5,
                 TestAudioFilePath = "",
                 ShowMasterInFlyout = true,
                 ShowDevicesInFlyout = true,
@@ -256,6 +259,7 @@ namespace Sesle
                             if (r.CustomBands == null || r.CustomBands.Length != 10) r.CustomBands = new int[10];
                         }
                         if (loaded.FlyoutOpacity < 45 || loaded.FlyoutOpacity > 100) loaded.FlyoutOpacity = def.FlyoutOpacity;
+                        if (loaded.TrayScrollStep < 1 || loaded.TrayScrollStep > 25) loaded.TrayScrollStep = def.TrayScrollStep;
                         if (loaded.EqProfiles == null || loaded.EqProfiles.Count == 0) loaded.EqProfiles = def.EqProfiles;
                         if (loaded.EqProfiles.Find(x => x.Id == "custom") == null)
                         {

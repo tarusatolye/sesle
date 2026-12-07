@@ -339,7 +339,10 @@ namespace Sesle
             if (e.IsOverTrayIcon && (e.Kind == MouseInputKind.WheelUp || e.Kind == MouseInputKind.WheelDown))
             {
                 bool up = e.Kind == MouseInputKind.WheelUp;
-                int step = e.Shift ? 2 : 5;
+                int configured = (_settings != null && _settings.TrayScrollStep >= 1 && _settings.TrayScrollStep <= 25)
+                    ? _settings.TrayScrollStep
+                    : 5;
+                int step = e.Shift ? Math.Max(1, configured / 2) : configured;
                 int delta = up ? step : -step;
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -594,16 +597,37 @@ namespace Sesle
             Forms.ContextMenuStrip menu = new Forms.ContextMenuStrip
             {
                 Renderer = new TarusTrayMenuRenderer(_pal),
-                ShowImageMargin = false
+                ShowImageMargin = false,
+                Font = new System.Drawing.Font("Segoe UI", 9.5f),
+                Padding = new Forms.Padding(4, 6, 4, 6),
+                MinimumSize = new System.Drawing.Size(210, 0)
             };
 
             Forms.ToolStripMenuItem openWin = new Forms.ToolStripMenuItem(Strings.Get("OpenWindow"));
+            openWin.Padding = new Forms.Padding(8, 5, 12, 5);
             openWin.Click += delegate { OpenAppWindow(SesleTab.Mixer); };
 
             Forms.ToolStripMenuItem settingsItem = new Forms.ToolStripMenuItem(Strings.Get("OpenSettings"));
-            settingsItem.Click += delegate { OpenAppWindow(SesleTab.Presets); };
+            settingsItem.Padding = new Forms.Padding(8, 5, 12, 5);
+            settingsItem.Click += delegate { OpenAppWindow(SesleTab.General); };
+
+            Forms.ToolStripMenuItem exitItem = new Forms.ToolStripMenuItem(Strings.Get("Exit"));
+            exitItem.Padding = new Forms.Padding(8, 5, 12, 5);
+            exitItem.Click += delegate { ExitApplication(); };
+
+            Forms.ToolStripMenuItem winSound = new Forms.ToolStripMenuItem(Strings.Get("WindowsSound"));
+            winSound.Padding = new Forms.Padding(8, 5, 12, 5);
+            winSound.Click += delegate
+            {
+                try { Process.Start("ms-settings:sound"); } catch { }
+            };
+
+            Forms.ToolStripMenuItem refreshItem = new Forms.ToolStripMenuItem(Strings.Get("RefreshTooltip"));
+            refreshItem.Padding = new Forms.Padding(8, 5, 12, 5);
+            refreshItem.Click += delegate { RefreshAudioAndRebuild(); };
 
             Forms.ToolStripMenuItem muteItem = new Forms.ToolStripMenuItem(_audio.MasterMuted ? Strings.Get("UnmuteMaster") : Strings.Get("MuteMaster"));
+            muteItem.Padding = new Forms.Padding(8, 5, 12, 5);
             muteItem.Click += delegate
             {
                 AudioSnapshot snap = AudioEngine.GetSnapshot();
@@ -613,26 +637,13 @@ namespace Sesle
                 SyncAudioValuesInPlace(snap);
             };
 
-            Forms.ToolStripMenuItem refreshItem = new Forms.ToolStripMenuItem(Strings.Get("RefreshTooltip"));
-            refreshItem.Click += delegate { RefreshAudioAndRebuild(); };
-
-            Forms.ToolStripMenuItem winSound = new Forms.ToolStripMenuItem(Strings.Get("WindowsSound"));
-            winSound.Click += delegate
-            {
-                try { Process.Start("ms-settings:sound"); } catch { }
-            };
-
-            Forms.ToolStripMenuItem exitItem = new Forms.ToolStripMenuItem(Strings.Get("Exit"));
-            exitItem.Click += delegate { ExitApplication(); };
-
             menu.Items.Add(openWin);
             menu.Items.Add(settingsItem);
-            menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add(muteItem);
-            menu.Items.Add(refreshItem);
-            menu.Items.Add(winSound);
-            menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add(exitItem);
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            menu.Items.Add(winSound);
+            menu.Items.Add(refreshItem);
+            menu.Items.Add(muteItem);
             _trayIcon.ContextMenuStrip = menu;
         }
 
