@@ -368,23 +368,25 @@ namespace Sesle
 
         private Button CreateVectorHeaderButton(string data)
         {
-            return new Button
+            Path icon = new Path
             {
-                Width = 28,
-                Height = 28,
-                Style = (Style)FindResource("HeaderIconButton"),
-                Content = new Path
-                {
-                    Data = Geometry.Parse(data),
-                    Stroke = new SolidColorBrush(_pal.TextMuted),
-                    StrokeThickness = 1.6,
-                    StrokeStartLineCap = PenLineCap.Round,
-                    StrokeEndLineCap = PenLineCap.Round,
-                    Width = 14,
-                    Height = 14,
-                    Stretch = Stretch.Uniform
-                }
+                Data = Geometry.Parse(data),
+                Stroke = new SolidColorBrush(_pal.TextMuted),
+                StrokeThickness = 1.5,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                Width = 11,
+                Height = 11,
+                Stretch = Stretch.Uniform
             };
+            Button btn = new Button
+            {
+                Content = icon,
+                Style = (Style)FindResource("HeaderIconButton")
+            };
+            btn.MouseEnter += delegate { icon.Stroke = new SolidColorBrush(_pal.TextWhite); };
+            btn.MouseLeave += delegate { icon.Stroke = new SolidColorBrush(_pal.TextMuted); };
+            return btn;
         }
 
         private void AddNavItem(StackPanel parent, SesleTab tab, string label)
