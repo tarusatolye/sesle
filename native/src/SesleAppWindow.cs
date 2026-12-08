@@ -69,7 +69,7 @@ namespace Sesle
         private static readonly Dictionary<SesleTab, string> NavIconPaths = new Dictionary<SesleTab, string>
         {
             { SesleTab.Mixer, "M2,6 L5,6 L9,3 L9,13 L5,10 L2,10 Z M11.5,5.5 A3.5,3.5 0 0 1 11.5,10.5 M13.5,3.5 A6,6 0 0 1 13.5,12.5" },
-            { SesleTab.Presets, "M2.5,4 A1.5,1.5 0 1 0 5.5,4 A1.5,1.5 0 1 0 2.5,4 M7,4 L14,4 M2.5,8 A1.5,1.5 0 1 0 5.5,8 A1.5,1.5 0 1 0 2.5,8 M7,8 L14,8 M2.5,12 A1.5,1.5 0 1 0 5.5,12 A1.5,1.5 0 1 0 2.5,12 M7,12 L14,12" },
+            { SesleTab.Presets, "M8,2 L14.5,5.5 L8,9 L1.5,5.5 Z M1.5,8.5 L8,12 L14.5,8.5 M1.5,11.5 L8,15 L14.5,11.5" },
             { SesleTab.AppRules, "M2,2.5 L14,2.5 L14,13.5 L2,13.5 Z M2,5.8 L14,5.8 M5,9.5 L7.2,11.5 L11.2,7.8" },
             { SesleTab.Equalizer, "M3,3 L3,13 M8,3 L8,13 M13,3 L13,13 M1.5,7 L4.5,7 M6.5,10 L9.5,10 M11.5,5 L14.5,5" },
             { SesleTab.Hotkeys, "M1.5,4 L14.5,4 L14.5,12.5 L1.5,12.5 Z M4,6.5 L5.2,6.5 M7.2,6.5 L8.4,6.5 M10.4,6.5 L11.6,6.5 M4.5,9.8 L11.5,9.8" },
@@ -307,7 +307,7 @@ namespace Sesle
                 BorderBrush = new SolidColorBrush(_pal.Divider),
                 BorderThickness = new Thickness(0, 0, 1, 0),
                 CornerRadius = new CornerRadius(0, 0, 0, 11),
-                Padding = new Thickness(10, 14, 10, 14)
+                Padding = new Thickness(10, 10, 10, 12)
             };
 
             Grid sideGrid = new Grid();
@@ -317,17 +317,16 @@ namespace Sesle
             StackPanel navStack = new StackPanel();
             AddNavItem(navStack, SesleTab.Mixer, Strings.Get("TabMixer"));
             AddNavItem(navStack, SesleTab.Presets, Strings.Get("TabPresets"));
-            navStack.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(_pal.Divider), Margin = new Thickness(6, 8, 6, 8) });
+            navStack.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(_pal.Divider), Margin = new Thickness(6, 7, 6, 7) });
             AddNavItem(navStack, SesleTab.AppRules, Strings.Get("TabAppRules"));
             AddNavItem(navStack, SesleTab.Equalizer, Strings.Get("TabEq"));
             AddNavItem(navStack, SesleTab.Hotkeys, Strings.Get("TabHotkeys"));
-            navStack.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(_pal.Divider), Margin = new Thickness(6, 8, 6, 8) });
+            navStack.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(_pal.Divider), Margin = new Thickness(6, 7, 6, 7) });
             AddNavItem(navStack, SesleTab.General, Strings.Get("TabGeneral"));
             Grid.SetRow(navStack, 0);
             sideGrid.Children.Add(navStack);
 
             StackPanel bottomNav = new StackPanel();
-            bottomNav.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(_pal.Divider), Margin = new Thickness(6, 8, 6, 8) });
             AddNavItem(bottomNav, SesleTab.About, Strings.Get("TabAbout"));
             Grid.SetRow(bottomNav, 1);
             sideGrid.Children.Add(bottomNav);
@@ -396,12 +395,14 @@ namespace Sesle
             {
                 Data = Geometry.Parse(NavIconPaths[tab]),
                 Stroke = new SolidColorBrush(_pal.TextMuted),
-                StrokeThickness = 1.5,
+                StrokeThickness = 1.4,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round,
-                Width = 14,
-                Height = 14,
+                StrokeLineJoin = PenLineJoin.Round,
+                Width = 15,
+                Height = 15,
                 Stretch = Stretch.Uniform,
+                VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 10, 0)
             };
             TextBlock tb = new TextBlock
@@ -409,7 +410,6 @@ namespace Sesle
                 Text = label,
                 Foreground = new SolidColorBrush(_pal.TextSecondary),
                 FontSize = 12.5,
-                FontWeight = FontWeights.Medium,
                 VerticalAlignment = VerticalAlignment.Center
             };
             row.Children.Add(icon);
@@ -424,6 +424,7 @@ namespace Sesle
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
+                FocusVisualStyle = null,
                 Tag = tab
             };
 
@@ -434,10 +435,19 @@ namespace Sesle
             bf.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
             FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
             cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Left);
             bf.AppendChild(cp);
             tmpl.VisualTree = bf;
             btn.Template = tmpl;
 
+            btn.MouseEnter += delegate
+            {
+                if (_activeTab != tab) btn.Background = new SolidColorBrush(_pal.NavHoverBg);
+            };
+            btn.MouseLeave += delegate
+            {
+                if (_activeTab != tab) btn.Background = Brushes.Transparent;
+            };
             btn.Click += delegate { SelectTab(tab); };
 
             _navButtons[tab] = btn;
