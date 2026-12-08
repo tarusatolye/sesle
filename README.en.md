@@ -1,14 +1,20 @@
-# Sesle
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/afis-koyu.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/readme/afis-acik.svg">
+  <img alt="Sesle — Windows" src="docs/readme/afis-koyu.svg" width="100%">
+</picture>
 
-[🇹🇷 Türkçe](README.md) | 🇬🇧 **English**
+<p align="center">
+  <a href="LICENSE"><img alt="Lisans: MIT" src="https://img.shields.io/badge/lisans-MIT-c8b89a?style=flat-square&labelColor=0c0b0a"></a>
+  <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-c8b89a?style=flat-square&labelColor=0c0b0a">
+  <a href="https://github.com/tarusatolye/sesle/releases/latest"><img alt="Son sürüm" src="https://img.shields.io/github/v/release/tarusatolye/sesle?style=flat-square&color=c8b89a&labelColor=0c0b0a&label=s%C3%BCr%C3%BCm"></a>
+</p>
 
-[![Version](https://img.shields.io/badge/version-0.2.0-2c7be5?style=flat-square)](https://github.com/tarusatolye/sesle/releases/tag/0.2.0)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0f172a?style=flat-square)](#)
-[![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
+<p align="center"><a href="README.md">Türkçe</a> · <b>English</b></p>
 
 **Sesle** is a lightweight native C# / WPF Windows 10/11 desktop utility for managing **master volume**, **per-app WASAPI audio mixing**, **output device switching**, and a **10-band Equalizer APO** directly from the system tray.
 
-## Screenshots
+### ◢ Screenshots
 
 | Tarus Style | Windows Style |
 |---|---|
@@ -16,7 +22,7 @@
 
 ![Sesle 10-Band Equalizer](docs/screenshots/sesle-eq-en.png)
 
-## Key Features
+### ◢ What it does
 
 - **Master Volume & Per-App Mixer (WASAPI)**: Adjust system master volume and individual running application volumes/mutes in real time.
 - **One-Click Output Device Switching**: Switch between speakers, headphones, and monitor audio outputs from the tray flyout or via global hotkey.
@@ -27,7 +33,13 @@
 - **Portable Mode (`portable.flag`)**: When `portable.flag` exists next to `Sesle.exe`, settings are stored in a local `data` folder instead of `%APPDATA%`.
 - **Bilingual & Themed**: 9 Tarus themes (including Windows System), custom accent colors, and instant **Turkish / English** switching.
 
-## Build & Verify
+### ◢ Install
+
+[**Download the latest release →**](https://github.com/tarusatolye/sesle/releases/latest)
+
+- **Windows 10/11:** download `Sesle.exe` and run it. If SmartScreen warns about an unsigned build, choose *More info → Run anyway*.
+
+### ◢ Build from source
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\native\build.ps1
@@ -35,7 +47,9 @@ powershell -ExecutionPolicy Bypass -File .\native\build.ps1
 .\native\dist\Sesle.exe --self-test
 ```
 
-## User Agreement & License
+### ◢ License
 
 - Terms & Disclaimer (TR): [KULLANIM-SOZLESMESI.md](KULLANIM-SOZLESMESI.md)
 - Open-source license: [LICENSE](LICENSE)
+
+<p align="center"><sub><a href="https://tarus.tr">tarus.tr</a> · <a href="mailto:bilgi@tarus.tr">bilgi@tarus.tr</a> · PAFTA 12 · MİKSER · ÇARŞAMBA, SAMSUN</sub></p>

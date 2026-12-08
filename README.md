@@ -1,14 +1,20 @@
-# Sesle
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/afis-koyu.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/readme/afis-acik.svg">
+  <img alt="Sesle — Windows" src="docs/readme/afis-koyu.svg" width="100%">
+</picture>
 
-🇹🇷 **Türkçe** | [🇬🇧 English](README.en.md)
+<p align="center">
+  <a href="LICENSE"><img alt="Lisans: MIT" src="https://img.shields.io/badge/lisans-MIT-c8b89a?style=flat-square&labelColor=0c0b0a"></a>
+  <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-c8b89a?style=flat-square&labelColor=0c0b0a">
+  <a href="https://github.com/tarusatolye/sesle/releases/latest"><img alt="Son sürüm" src="https://img.shields.io/github/v/release/tarusatolye/sesle?style=flat-square&color=c8b89a&labelColor=0c0b0a&label=s%C3%BCr%C3%BCm"></a>
+</p>
 
-[![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-0.2.0-2c7be5?style=flat-square)](https://github.com/tarusatolye/sesle/releases/tag/0.2.0)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0f172a?style=flat-square)](#)
-[![Lisans](https://img.shields.io/badge/lisans-MIT-16a34a?style=flat-square)](LICENSE)
+<p align="center"><b>Türkçe</b> · <a href="README.en.md">English</a></p>
 
 **Sesle**, Windows 10/11 için sistem ana sesini, uygulama bazlı ses mikserini, çıkış cihazı seçimini ve **10-Bant Ekolayzır (Equalizer APO)** ayarlarını sistem tepsisinden anında yöneten hafif, native C# / WPF masaüstü uygulamasıdır.
 
-## Ekran Görüntüleri
+### ◢ Ekran Görüntüleri
 
 | Tarus Görünümü | Windows Görünümü |
 |---|---|
@@ -16,7 +22,7 @@
 
 ![Sesle 10-Bant Ekolayzır](docs/screenshots/sesle-eq.png)
 
-## Öne Çıkan Özellikler
+### ◢ Ne yapar
 
 - **Ana Ses & Uygulama Mikseri (WASAPI)**: Sistem ana sesini ve çalışan her uygulamanın ses seviyesini/sessiz durumunu ayrı ayrı ayarlayın.
 - **Tek Tıkla Çıkış Cihazı Değiştirme**: Hoparlör, kulaklık ve monitör ses çıkışları arasında tepsi penceresinden veya kısayolla anında geçiş yapın.
@@ -27,7 +33,13 @@
 - **Taşınabilir (`portable.flag`) Modu**: `Sesle.exe` yanında `portable.flag` varsa tüm ayarlar `.exe` yanındaki `data` klasöründe saklanır.
 - **Çift Dil ve Tema**: 9 Tarus teması (Sistem dahil), özel vurgu rengi ve anında **Türkçe / English** dil desteği.
 
-## Derleme ve Doğrulama
+### ◢ Kurulum
+
+[**Son sürümü indir →**](https://github.com/tarusatolye/sesle/releases/latest)
+
+- **Windows 10/11:** `Sesle.exe` dosyasını indirip çalıştırın. İmzasız sürümde SmartScreen uyarı verirse *Ek bilgi → Yine de çalıştır*ı seçin.
+
+### ◢ Kaynaktan derleme
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\native\build.ps1
@@ -35,7 +47,9 @@ powershell -ExecutionPolicy Bypass -File .\native\build.ps1
 .\native\dist\Sesle.exe --self-test
 ```
 
-## Kullanım Sözleşmesi ve Lisans
+### ◢ Lisans ve atıf
 
 - Kullanım koşulları ve sorumluluk reddi: [KULLANIM-SOZLESMESI.md](KULLANIM-SOZLESMESI.md)
 - Açık kaynak lisansı: [LICENSE](LICENSE)
+
+<p align="center"><sub><a href="https://tarus.tr">tarus.tr</a> · <a href="mailto:bilgi@tarus.tr">bilgi@tarus.tr</a> · PAFTA 12 · MİKSER · ÇARŞAMBA, SAMSUN</sub></p>
