@@ -151,10 +151,19 @@ namespace Sesle
 
             SourceInitialized += delegate
             {
-                IntPtr hwnd = new WindowInteropHelper(this).Handle;
-                int ex = NativeMethods.GetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE);
-                NativeMethods.SetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE, ex | NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_TRANSPARENT | NativeMethods.WS_EX_NOACTIVATE);
+                ApplyClickThroughStyle();
             };
+        }
+
+        private void ApplyClickThroughStyle()
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            int ex = NativeMethods.GetWindowLong(hwnd, NativeMethods.GWL_EXSTYLE);
+            NativeMethods.SetWindowLong(
+                hwnd,
+                NativeMethods.GWL_EXSTYLE,
+                ex | NativeMethods.WS_EX_TRANSPARENT | NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE);
         }
 
         public bool WindowsStyle { get; set; }
@@ -182,9 +191,9 @@ namespace Sesle
         private void ShowCore(TarusPalette pal, double opacityFactor, bool isMode, string label, string detailText, int pct, bool muted)
         {
             _pal = pal ?? _pal;
-            _card.CornerRadius = new CornerRadius(WindowsStyle ? 4 : 10);
-            _trackBorder.CornerRadius = new CornerRadius(WindowsStyle ? 1 : 3);
-            _fillBorder.CornerRadius = new CornerRadius(WindowsStyle ? 1 : 3);
+            _card.CornerRadius = new CornerRadius(10);
+            _trackBorder.CornerRadius = new CornerRadius(3);
+            _fillBorder.CornerRadius = new CornerRadius(3);
             _opacityFactor = Math.Max(0.45, Math.Min(1.0, opacityFactor));
             Color bg = _pal.WindowBg;
             byte a = (byte)Math.Round(255.0 * Math.Max(0.72, Math.Min(0.98, _opacityFactor)));
@@ -211,8 +220,8 @@ namespace Sesle
 
             _titleText.Foreground = new SolidColorBrush(_pal.TextWhite);
             _detailText.Foreground = new SolidColorBrush(_pal.TextMuted);
-            _valueText.Foreground = new SolidColorBrush(muted ? _pal.TextMuted : (isMode ? _pal.TextWhite : _pal.LinkBlue));
-            _trackBorder.Background = new SolidColorBrush(_pal.TrackUnfilled);
+            _valueText.Foreground = new SolidColorBrush(muted ? _pal.TextMuted : _pal.TextWhite);
+            _trackBorder.Background = new SolidColorBrush(_pal.CardBorder);
             _fillBorder.Background = new SolidColorBrush(muted ? _pal.TextMuted : _pal.Accent);
 
             _titleText.Text = label ?? "";
@@ -221,10 +230,15 @@ namespace Sesle
             _detailText.Visibility = hasDetail ? Visibility.Visible : Visibility.Hidden;
             _valueText.Text = muted ? Strings.Get("Muted") : (pct + "%");
 
-            if (!IsVisible) Show();
+            if (!IsVisible)
+            {
+                Show();
+                ApplyClickThroughStyle();
+            }
             UpdateLayout();
             double barW = _barGrid.ActualWidth > 0 ? _barGrid.ActualWidth : 272.0;
-            _fillBorder.Width = barW * Math.Max(0.0, Math.Min(1.0, (muted ? 0 : pct) / 100.0));
+            double frac = Math.Max(0.0, Math.Min(1.0, (muted ? 0 : pct) / 100.0));
+            _fillBorder.Width = muted ? 0 : Math.Max(4.0, barW * frac);
 
             double w = Width;
             double h = Height;
