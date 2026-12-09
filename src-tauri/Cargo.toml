@@ -2,7 +2,7 @@
 name = "sesle"
 version = "0.1.0"
 description = "Sesle - Sistem ve uygulama ses mikseri, çıkış seçimi ve 10-bant ekolayzır"
-authors = ["Tarus <yazilim@tarus.tr>"]
+authors = ["tarusatolye <yazilim@tarus.tr>"]
 edition = "2021"
 
 [lib]
