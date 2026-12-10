@@ -187,7 +187,7 @@ namespace Sesle
                         gp.AddArc(pad + side - d, pad + side - d, d, d, 0, 90);
                         gp.AddArc(pad, pad + side - d, d, d, 90, 90);
                         gp.CloseFigure();
-                        using (SolidBrush bg = new SolidBrush(System.Drawing.Color.FromArgb(255, 22, 24, 29)))
+                        using (SolidBrush bg = new SolidBrush(System.Drawing.Color.FromArgb(255, 220, 38, 38)))
                         {
                             g.FillPath(bg, gp);
                         }
