@@ -206,6 +206,10 @@ namespace Sesle
         private void OnLiveSyncTick(object sender, EventArgs e)
         {
             _syncTickCounter++;
+            if ((_syncTickCounter % 4) == 0 && _mouseHook != null)
+            {
+                _mouseHook.RefreshTrayRect();
+            }
             if ((_syncTickCounter % 4) == 0 && Mouse.LeftButton != MouseButtonState.Pressed)
             {
                 EvaluateAppRules();

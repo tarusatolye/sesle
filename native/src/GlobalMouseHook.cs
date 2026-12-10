@@ -39,6 +39,8 @@ namespace Sesle
         private Forms.NotifyIcon _trayIcon;
         private IntPtr _trayHwnd = IntPtr.Zero;
         private uint _trayUid = 0;
+        private NativeMethods.RECT _cachedTrayRect;
+        private bool _hasCachedTrayRect;
         private DateTime _lastTrayHoverUtc = DateTime.MinValue;
         private System.Drawing.Point _lastTrayHoverPt;
 
@@ -58,9 +60,53 @@ namespace Sesle
                 {
                     _lastTrayHoverUtc = DateTime.UtcNow;
                     try { _lastTrayHoverPt = Forms.Cursor.Position; } catch { }
+                    RefreshTrayRect();
                 };
             }
             ResolveTrayIdentifier();
+            RefreshTrayRect();
+        }
+
+        public void RefreshTrayRect()
+        {
+            if (_trayIcon == null || !_trayIcon.Visible)
+            {
+                _hasCachedTrayRect = false;
+                return;
+            }
+            if (_trayHwnd == IntPtr.Zero) ResolveTrayIdentifier();
+            if (_trayHwnd == IntPtr.Zero)
+            {
+                _hasCachedTrayRect = false;
+                return;
+            }
+
+            try
+            {
+                NativeMethods.NOTIFYICONIDENTIFIER id = new NativeMethods.NOTIFYICONIDENTIFIER();
+                id.cbSize = (uint)Marshal.SizeOf(typeof(NativeMethods.NOTIFYICONIDENTIFIER));
+                id.hWnd = _trayHwnd;
+                id.uID = _trayUid;
+                id.guidItem = Guid.Empty;
+
+                NativeMethods.RECT rect;
+                int hr = NativeMethods.Shell_NotifyIconGetRect(ref id, out rect);
+                if (hr != 0)
+                {
+                    ResolveTrayIdentifier();
+                    id.hWnd = _trayHwnd;
+                    id.uID = _trayUid;
+                    hr = NativeMethods.Shell_NotifyIconGetRect(ref id, out rect);
+                }
+                if (hr == 0 && rect.Width > 0 && rect.Height > 0)
+                {
+                    _cachedTrayRect = rect;
+                    _hasCachedTrayRect = true;
+                    return;
+                }
+            }
+            catch { }
+            _hasCachedTrayRect = false;
         }
 
         public void RestartHook()
@@ -71,6 +117,7 @@ namespace Sesle
                 _hookId = IntPtr.Zero;
             }
             ResolveTrayIdentifier();
+            RefreshTrayRect();
             Start();
         }
 
@@ -119,46 +166,22 @@ namespace Sesle
         private bool IsPointOverTrayIcon(NativeMethods.POINT pt)
         {
             if (_trayIcon == null || !_trayIcon.Visible) return false;
-            if (_trayHwnd == IntPtr.Zero) ResolveTrayIdentifier();
 
-            if (_trayHwnd != IntPtr.Zero)
+            // Pure in-memory check (never block WH_MOUSE_LL with cross-process Shell_NotifyIconGetRect!)
+            if (_hasCachedTrayRect)
             {
-                try
-                {
-                    NativeMethods.NOTIFYICONIDENTIFIER id = new NativeMethods.NOTIFYICONIDENTIFIER();
-                    id.cbSize = (uint)Marshal.SizeOf(typeof(NativeMethods.NOTIFYICONIDENTIFIER));
-                    id.hWnd = _trayHwnd;
-                    id.uID = _trayUid;
-                    id.guidItem = Guid.Empty;
-
-                    NativeMethods.RECT rect;
-                    int hr = NativeMethods.Shell_NotifyIconGetRect(ref id, out rect);
-                    if (hr != 0)
-                    {
-                        ResolveTrayIdentifier();
-                        id.hWnd = _trayHwnd;
-                        id.uID = _trayUid;
-                        hr = NativeMethods.Shell_NotifyIconGetRect(ref id, out rect);
-                    }
-                    if (hr == 0 && rect.Width > 0 && rect.Height > 0)
-                    {
-                        const int pad = 6;
-                        if (pt.x >= (rect.Left - pad) &&
-                            pt.x <= (rect.Right + pad) &&
-                            pt.y >= (rect.Top - pad) &&
-                            pt.y <= (rect.Bottom + pad))
-                        {
-                            return true;
-                        }
-                    }
-                }
-                catch { }
+                NativeMethods.RECT rect = _cachedTrayRect;
+                return pt.x >= rect.Left &&
+                       pt.x < rect.Right &&
+                       pt.y >= rect.Top &&
+                       pt.y < rect.Bottom;
             }
 
-            if ((DateTime.UtcNow - _lastTrayHoverUtc).TotalMilliseconds <= 1500)
+            // Tight fallback only if Shell_NotifyIconGetRect failed
+            if ((DateTime.UtcNow - _lastTrayHoverUtc).TotalMilliseconds <= 450)
             {
-                if (Math.Abs(pt.x - _lastTrayHoverPt.X) <= 28 &&
-                    Math.Abs(pt.y - _lastTrayHoverPt.Y) <= 28)
+                if (Math.Abs(pt.x - _lastTrayHoverPt.X) <= 10 &&
+                    Math.Abs(pt.y - _lastTrayHoverPt.Y) <= 10)
                 {
                     return true;
                 }
