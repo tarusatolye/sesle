@@ -1,13 +1,14 @@
 {
   "name": "sesle",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.3",
   "description": "Sesle — Sistem/uygulama ses mikseri, çıkış seçimi ve 10-bant ekolayzır uygulaması",
   "author": "tarusatolye <yazilim@tarus.tr>",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "tauri": "tauri"
   },

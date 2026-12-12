@@ -289,6 +289,10 @@ namespace Sesle
                             Save(loaded);
                         }
                         if (string.IsNullOrEmpty(loaded.ActivePresetId)) loaded.ActivePresetId = def.ActivePresetId;
+                        if (loaded.StartWithWindows)
+                        {
+                            SetStartupEnabled(true, loaded.StartInTray);
+                        }
                         return loaded;
                     }
                 }
@@ -320,18 +324,38 @@ namespace Sesle
         {
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunSubKey, true))
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunSubKey))
                 {
                     if (key == null) return;
                     if (enabled)
                     {
-                        string exe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                        string exe = null;
+                        try { exe = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName; } catch { }
+                        if (string.IsNullOrEmpty(exe)) exe = System.Reflection.Assembly.GetExecutingAssembly().Location;
                         string arg = startMinimized ? " --minimized" : "";
                         key.SetValue(RunValueName, "\"" + exe + "\"" + arg);
+                        EnsureStartupApproved(RunValueName);
                     }
                     else
                     {
                         key.DeleteValue(RunValueName, false);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static void EnsureStartupApproved(string valueName)
+        {
+            try
+            {
+                using (RegistryKey approved = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", true))
+                {
+                    if (approved == null) return;
+                    byte[] existing = approved.GetValue(valueName) as byte[];
+                    if (existing != null && existing.Length > 0 && existing[0] != 0x02)
+                    {
+                        approved.SetValue(valueName, new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, RegistryValueKind.Binary);
                     }
                 }
             }

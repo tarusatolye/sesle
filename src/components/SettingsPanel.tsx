@@ -4,15 +4,8 @@ import type { LanguageId, SesleSettings, ThemeId } from "../types/sesle";
 
 const THEMES: Array<{ id: ThemeId; label: string; color: string }> = [
   { id: "system", label: "Sistem", color: "#475569" },
-  { id: "dark", label: "Tarus Koyu", color: "#2563eb" },
-  { id: "light", label: "Tarus Açık", color: "#f8fafc" },
-  { id: "emerald", label: "Zümrüt", color: "#10b981" },
-  { id: "amethyst", label: "Ametist", color: "#8b5cf6" },
-  { id: "amber", label: "Kehribar", color: "#f59e0b" },
-  { id: "rose", label: "Gül", color: "#f43f5e" },
-  { id: "ocean", label: "Okyanus", color: "#0ea5e9" },
-  { id: "cyber", label: "Siber", color: "#06b6d4" },
-  { id: "coffee", label: "Kahve", color: "#c08457" }
+  { id: "dark", label: "Tarus Koyu", color: "#2894b8" },
+  { id: "light", label: "Tarus Açık", color: "#f8fafc" }
 ];
 
 interface Props {
@@ -22,8 +15,73 @@ interface Props {
 }
 
 export const SettingsPanel: React.FC<Props> = ({ lang, settings, onChange }) => {
+  const isTr = lang === "tr";
+
+  const toggle = (key: keyof SesleSettings, label: string) => (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <span>{label}</span>
+      <button
+        type="button"
+        className={`switch ${settings[key] ? "on" : ""}`}
+        onClick={() => onChange({ ...settings, [key]: !settings[key] })}
+      >
+        <span className="switch-knob" />
+      </button>
+    </div>
+  );
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ fontWeight: 600, fontSize: 13.5, color: "var(--text-strong)" }}>
+          {isTr ? "Uygulama davranışı" : "Application Behavior"}
+        </div>
+
+        {toggle("startAtLogin", isTr ? "Sistemle birlikte başlat" : "Start at login")}
+        {toggle("startInTray", isTr ? "Sistem tepsisinde başlat" : "Start minimized in tray")}
+        {toggle("minimizeToTray", isTr ? "Kapatınca simge durumuna küçült" : "Minimize to tray on close")}
+        {toggle("autoHideFlyout", isTr ? "Tepsiden açıldığında dışarı tıklayınca otomatik gizle" : "Auto-hide flyout on focus loss")}
+        {toggle("showBrieflyOnLevelChange", isTr ? "Seviyeler değiştiğinde Sesle bildirimini kısaca göster" : "Show OSD briefly on volume change")}
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
+            <span>{isTr ? "Tepsi İkonu Scroll Adımı" : "Tray Icon Scroll Step"}</span>
+            <span style={{ color: "var(--accent)", fontWeight: 600 }}>{settings.trayScrollStep}%</span>
+          </div>
+          <input
+            type="range"
+            min={1}
+            max={20}
+            value={settings.trayScrollStep}
+            onChange={(e) => onChange({ ...settings, trayScrollStep: Number(e.target.value) })}
+          />
+        </div>
+      </div>
+
+      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ fontWeight: 600, fontSize: 13.5, color: "var(--text-strong)" }}>
+          {isTr ? "Tepsi Penceresi Görünümü" : "Tray Flyout"}
+        </div>
+        {toggle("showMasterInFlyout", isTr ? "Ana ses çubuğunu göster" : "Show master volume")}
+        {toggle("showDevicesInFlyout", isTr ? "Çıkış cihazı seçicisini göster" : "Show output device selector")}
+        {toggle("showEqInFlyout", isTr ? "Hızlı EQ profillerini göster" : "Show quick EQ presets")}
+        {toggle("showAppsInFlyout", isTr ? "Uygulama mikserini göster" : "Show app mixer")}
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
+            <span>{isTr ? "Pencere Opaklığı" : "Flyout Opacity"}</span>
+            <span style={{ color: "var(--accent)", fontWeight: 600 }}>{settings.flyoutOpacity}%</span>
+          </div>
+          <input
+            type="range"
+            min={60}
+            max={100}
+            value={settings.flyoutOpacity}
+            onChange={(e) => onChange({ ...settings, flyoutOpacity: Number(e.target.value) })}
+          />
+        </div>
+      </div>
+
       <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <span style={{ fontWeight: 500 }}>{t(lang, "languageLabel")}</span>
@@ -39,7 +97,7 @@ export const SettingsPanel: React.FC<Props> = ({ lang, settings, onChange }) => 
 
         <div>
           <div style={{ fontWeight: 500, marginBottom: 8 }}>{t(lang, "themeLabel")}</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 6 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
             {THEMES.map((th) => {
               const active = settings.theme === th.id;
               return (
@@ -73,30 +131,6 @@ export const SettingsPanel: React.FC<Props> = ({ lang, settings, onChange }) => 
               );
             })}
           </div>
-        </div>
-      </div>
-
-      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span>{t(lang, "startupLabel")}</span>
-          <button
-            type="button"
-            className={`switch ${settings.startAtLogin ? "on" : ""}`}
-            onClick={() => onChange({ ...settings, startAtLogin: !settings.startAtLogin })}
-          >
-            <span className="switch-knob" />
-          </button>
-        </div>
-
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span>{t(lang, "minimizeTrayLabel")}</span>
-          <button
-            type="button"
-            className={`switch ${settings.minimizeToTray ? "on" : ""}`}
-            onClick={() => onChange({ ...settings, minimizeToTray: !settings.minimizeToTray })}
-          >
-            <span className="switch-knob" />
-          </button>
         </div>
       </div>
     </div>

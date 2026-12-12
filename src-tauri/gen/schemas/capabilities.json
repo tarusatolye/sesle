@@ -1,1 +1,1 @@
-{}
+{"default":{"identifier":"default","description":"Default capabilities for Sesle windows","local":true,"windows":["main","flyout","osd"],"permissions":["core:default","core:event:default","core:window:default"]}}

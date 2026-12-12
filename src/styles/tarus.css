@@ -10,9 +10,9 @@
   --text-strong: #f8fafc;
   --text-primary: #e2e8f0;
   --text-muted: #8b95a5;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-soft: rgba(37, 99, 235, 0.16);
+  --accent: #2894b8;
+  --accent-hover: #1f7a99;
+  --accent-soft: rgba(40, 148, 184, 0.16);
   --link-blue: #60a5fa;
   --success: #34d399;
   --warning: #fbbf24;
@@ -485,7 +485,8 @@ input[type="range"].tarus-range.temp-range {
   background: linear-gradient(90deg, #ea580c 0%, #fbbf24 30%, #f8fafc 50%, #93c5fd 75%, #3b82f6 100%);
 }
 
-select.tarus-select {
+select.tarus-select,
+input.tarus-input {
   height: 32px;
   padding: 0 10px;
   border-radius: 6px;
@@ -494,6 +495,10 @@ select.tarus-select {
   color: var(--text-primary);
   font-size: 12.5px;
   outline: none;
+}
+
+input.tarus-input:focus {
+  border-color: var(--accent);
 }
 
 /* Quick Flyout Shell (Bottom-Right Compact Panel) */

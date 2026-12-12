@@ -1,8 +1,9 @@
 [package]
 name = "sesle"
-version = "0.1.0"
-description = "Sesle - Sistem ve uygulama ses mikseri, çıkış seçimi ve 10-bant ekolayzır"
+version = "0.2.3"
+description = "Sesle — Sistem ve uygulama ses mikseri, çıkış seçimi ve 10-bant ekolayzır"
 authors = ["tarusatolye <yazilim@tarus.tr>"]
+license = "MIT"
 edition = "2021"
 
 [lib]
@@ -16,9 +17,18 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-ico", "image-png"] }
+tauri = { version = "2", features = ["tray-icon", "image-ico", "image-png", "macos-private-api"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri-plugin-single-instance = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-process = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation-sys = "0.8"
+libc = "0.2"
+block2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSEvent", "NSResponder", "block2", "objc2-core-foundation"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.58", features = [
