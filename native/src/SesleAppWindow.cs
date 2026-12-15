@@ -2272,6 +2272,12 @@ namespace Sesle
                     Commit();
                 }));
 
+                appSp.Children.Add(MakeToggleRow(Strings.Get("ShowLiveAudioMeter"), _draft.ShowLiveAudioMeter, v =>
+                {
+                    _draft.ShowLiveAudioMeter = v;
+                    Commit();
+                }));
+
                 int scrollStep = (_draft.TrayScrollStep >= 1 && _draft.TrayScrollStep <= 25) ? _draft.TrayScrollStep : 5;
                 StackPanel scrollRow = new StackPanel { Margin = new Thickness(0, 8, 0, 4) };
                 Grid scrollHead = new Grid();
@@ -2717,7 +2723,7 @@ namespace Sesle
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = new TextBlock
                 {
-                    Text = "0.2.3",
+                    Text = "0.2.4",
                     Foreground = new SolidColorBrush(_pal.LinkBlue),
                     FontFamily = TarusPalette.MonoFont,
                     FontSize = 10.5,

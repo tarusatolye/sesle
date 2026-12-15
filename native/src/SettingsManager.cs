@@ -69,6 +69,7 @@ namespace Sesle
         public bool MinimizeToTrayOnClose { get; set; }
         public bool AutoHideFlyout { get; set; }
         public bool ShowBrieflyOnLevelChange { get; set; }
+        public bool ShowLiveAudioMeter { get; set; }
         public bool ShowModeBadge { get; set; }
         public bool EnableHotkeys { get; set; }
         public bool EnableAppRules { get; set; }
@@ -102,6 +103,7 @@ namespace Sesle
             MinimizeToTrayOnClose = true;
             AutoHideFlyout = true;
             ShowBrieflyOnLevelChange = true;
+            ShowLiveAudioMeter = true;
             ShowModeBadge = true;
             EnableHotkeys = true;
             EnableAppRules = true;
@@ -249,6 +251,7 @@ namespace Sesle
                         if (!raw.Contains("\"ShowTrayIcon\"")) loaded.ShowTrayIcon = true;
                         if (!raw.Contains("\"AutoHideFlyout\"")) loaded.AutoHideFlyout = true;
                         if (!raw.Contains("\"ShowBrieflyOnLevelChange\"")) loaded.ShowBrieflyOnLevelChange = true;
+                        if (!raw.Contains("\"ShowLiveAudioMeter\"")) loaded.ShowLiveAudioMeter = true;
                         if (!raw.Contains("\"ShowModeBadge\"")) loaded.ShowModeBadge = true;
                         if (!raw.Contains("\"EnableHotkeys\"")) loaded.EnableHotkeys = true;
                         if (!raw.Contains("\"EnableAppRules\"")) loaded.EnableAppRules = true;

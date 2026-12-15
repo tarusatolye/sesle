@@ -21,6 +21,8 @@ namespace Sesle
             public string SessionId;
             public Slider VolSlider;
             public TextBlock ValText;
+            public Border MeterBar;
+            public float SmoothedPeak;
         }
 
         private const int HOTKEY_BASE_ID = 9200;
@@ -36,9 +38,12 @@ namespace Sesle
         private GlobalMouseHook _mouseHook;
         private OsdPopupWindow _osdPopup;
         private readonly DispatcherTimer _liveSyncTimer;
+        private readonly DispatcherTimer _meterTimer;
         private int _syncTickCounter;
 
         private Slider _masterSlider;
+        private Border _masterMeterBar;
+        private float _masterSmoothedPeak;
         private TextBlock _masterValText;
         private Button _masterMuteBtn;
         private Viewbox _masterIconView;
@@ -150,6 +155,10 @@ namespace Sesle
             _liveSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
             _liveSyncTimer.Tick += OnLiveSyncTick;
             _liveSyncTimer.Start();
+
+            _meterTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(45) };
+            _meterTimer.Tick += OnMeterTick;
+            _meterTimer.Start();
             if (_audio != null)
             {
                 _lastObservedVol = _audio.MasterVolume;
@@ -261,6 +270,97 @@ namespace Sesle
             }
 
             SyncAudioValuesInPlace(latest);
+        }
+
+        private void OnMeterTick(object sender, EventArgs e)
+        {
+            if (!IsVisible) return;
+            if (_settings != null && !_settings.ShowLiveAudioMeter)
+            {
+                if (_masterMeterBar != null && _masterMeterBar.Width > 0) _masterMeterBar.Width = 0;
+                foreach (KeyValuePair<string, SessionRowWidgets> kv in _sessionRows)
+                {
+                    if (kv.Value != null && kv.Value.MeterBar != null && kv.Value.MeterBar.Width > 0)
+                        kv.Value.MeterBar.Width = 0;
+                }
+                return;
+            }
+            float masterPeak;
+            Dictionary<string, float> sessionPeaks;
+            AudioEngine.GetMeterLevels(out masterPeak, out sessionPeaks);
+
+            if (_masterMeterBar != null && _masterSlider != null)
+            {
+                bool muted = _audio != null && _audio.MasterMuted;
+                float target = muted ? 0f : masterPeak;
+                _masterSmoothedPeak = target > _masterSmoothedPeak
+                    ? _masterSmoothedPeak + (target - _masterSmoothedPeak) * 0.70f
+                    : _masterSmoothedPeak * 0.78f;
+                if (_masterSmoothedPeak < 0.006f) _masterSmoothedPeak = 0f;
+
+                double trackW = Math.Max(0, _masterSlider.ActualWidth);
+                double visualLevel = _masterSmoothedPeak <= 0f
+                    ? 0.0
+                    : Math.Max(0.0, Math.Min(1.0, Math.Pow(_masterSmoothedPeak, 0.55)));
+                _masterMeterBar.Width = trackW * visualLevel;
+            }
+
+            if (_sessionRows.Count > 0)
+            {
+                foreach (KeyValuePair<string, SessionRowWidgets> kv in _sessionRows)
+                {
+                    SessionRowWidgets w = kv.Value;
+                    if (w == null || w.MeterBar == null || w.VolSlider == null) continue;
+                    float raw = 0f;
+                    if (sessionPeaks != null) sessionPeaks.TryGetValue(kv.Key, out raw);
+                    bool sMuted = false;
+                    if (_audio != null && _audio.Sessions != null)
+                    {
+                        foreach (AudioSessionItem s in _audio.Sessions)
+                        {
+                            if (s.Id == kv.Key) { sMuted = s.Muted; break; }
+                        }
+                    }
+                    float target = sMuted ? 0f : raw;
+                    w.SmoothedPeak = target > w.SmoothedPeak
+                        ? w.SmoothedPeak + (target - w.SmoothedPeak) * 0.70f
+                        : w.SmoothedPeak * 0.78f;
+                    if (w.SmoothedPeak < 0.006f) w.SmoothedPeak = 0f;
+
+                    double trackW = Math.Max(0, w.VolSlider.ActualWidth);
+                    double visualLevel = w.SmoothedPeak <= 0f
+                        ? 0.0
+                        : Math.Max(0.0, Math.Min(1.0, Math.Pow(w.SmoothedPeak, 0.55)));
+                    w.MeterBar.Width = trackW * visualLevel;
+                }
+            }
+        }
+
+        private Grid WrapSliderWithMeter(Slider slider, out Border meterBar)
+        {
+            bool winStyle = IsWindowsStyle;
+            Grid host = new Grid { VerticalAlignment = VerticalAlignment.Center };
+            double barH = winStyle ? 2.0 : 6.0;
+            byte alpha = winStyle ? (byte)90 : (byte)70;
+            Color tint = _pal.IsLight ? Color.FromArgb(alpha, 0, 0, 0) : Color.FromArgb(alpha, 255, 255, 255);
+
+            meterBar = new Border
+            {
+                Height = barH,
+                CornerRadius = new CornerRadius(barH / 2.0),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0),
+                Width = 0,
+                IsHitTestVisible = false,
+                Background = new SolidColorBrush(tint)
+            };
+
+            Panel.SetZIndex(slider, 0);
+            Panel.SetZIndex(meterBar, 1);
+            host.Children.Add(slider);
+            host.Children.Add(meterBar);
+            return host;
         }
 
         private void SyncAudioValuesInPlace(AudioSnapshot latest)
@@ -860,7 +960,11 @@ namespace Sesle
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Center
             };
+            Border masterMeter;
+            Grid msWrap = WrapSliderWithMeter(ms, out masterMeter);
             _masterSlider = ms;
+            _masterMeterBar = masterMeter;
+            _masterSmoothedPeak = 0f;
             _masterValText = mv;
             _masterMuteBtn = mm;
 
@@ -921,10 +1025,10 @@ namespace Sesle
                 Grid mcWin = new Grid();
                 mcWin.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 mcWin.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 42 });
-                Grid.SetColumn(ms, 0);
+                Grid.SetColumn(msWrap, 0);
                 mv.Margin = new Thickness(12, 0, 0, 0);
                 Grid.SetColumn(mv, 1);
-                mcWin.Children.Add(ms);
+                mcWin.Children.Add(msWrap);
                 mcWin.Children.Add(mv);
                 _masterSection.Children.Add(mcWin);
             }
@@ -946,9 +1050,9 @@ namespace Sesle
                 mc.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 mc.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 Grid.SetColumn(mm, 0);
-                Grid.SetColumn(ms, 1);
+                Grid.SetColumn(msWrap, 1);
                 mc.Children.Add(mm);
-                mc.Children.Add(ms);
+                mc.Children.Add(msWrap);
                 _masterSection.Children.Add(mc);
             }
 
@@ -1004,7 +1108,9 @@ namespace Sesle
                     aslider.Value = Math.Max(0, Math.Min(100, aslider.Value + delta));
                     e.Handled = true;
                 };
-                _sessionRows[cs.Id] = new SessionRowWidgets { SessionId = cs.Id, VolSlider = aslider, ValText = av };
+                Border sessionMeter;
+                Grid asliderWrap = WrapSliderWithMeter(aslider, out sessionMeter);
+                _sessionRows[cs.Id] = new SessionRowWidgets { SessionId = cs.Id, VolSlider = aslider, ValText = av, MeterBar = sessionMeter, SmoothedPeak = 0f };
 
                 if (winStyle)
                 {
@@ -1019,10 +1125,10 @@ namespace Sesle
                     Grid acWin = new Grid();
                     acWin.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     acWin.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, MinWidth = 42 });
-                    Grid.SetColumn(aslider, 0);
+                    Grid.SetColumn(asliderWrap, 0);
                     av.Margin = new Thickness(12, 0, 0, 0);
                     Grid.SetColumn(av, 1);
-                    acWin.Children.Add(aslider);
+                    acWin.Children.Add(asliderWrap);
                     acWin.Children.Add(av);
                     row.Children.Add(acWin);
                 }
@@ -1038,7 +1144,7 @@ namespace Sesle
                     });
                     ah.Children.Add(av);
                     row.Children.Add(ah);
-                    row.Children.Add(aslider);
+                    row.Children.Add(asliderWrap);
                 }
                 _appsSection.Children.Add(row);
             }

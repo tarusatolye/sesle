@@ -1,7 +1,7 @@
 {
   "name": "sesle",
   "private": true,
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Sesle — Sistem/uygulama ses mikseri, çıkış seçimi ve 10-bant ekolayzır uygulaması",
   "author": "tarusatolye <yazilim@tarus.tr>",
   "type": "module",

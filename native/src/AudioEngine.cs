@@ -21,12 +21,14 @@ namespace Sesle
         public uint ProcessId { get; set; }
         public int Volume { get; set; }
         public bool Muted { get; set; }
+        public float Peak { get; set; }
     }
 
     public class AudioSnapshot
     {
         public int MasterVolume { get; set; }
         public bool MasterMuted { get; set; }
+        public float MasterPeak { get; set; }
         public List<AudioDeviceItem> Devices { get; set; }
         public List<AudioSessionItem> Sessions { get; set; }
         public string EqualizerBackend { get; set; }
@@ -45,6 +47,7 @@ namespace Sesle
 
         private static Guid IID_IAudioEndpointVolume = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
         private static Guid IID_IAudioSessionManager2 = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
+        private static Guid IID_IAudioMeterInformation = new Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064");
         private static PROPERTYKEY PKEY_Device_FriendlyName = new PROPERTYKEY
         {
             fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),
@@ -195,6 +198,14 @@ namespace Sesle
             int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
         }
 
+        [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAudioMeterInformation
+        {
+            int GetPeakValue(out float pfPeak);
+            int GetMeteringChannelCount(out int pnChannels);
+            int GetChannelsPeakValues(int u32ChannelCount, IntPtr afPeakValues);
+        }
+
         [ComImport, Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IPolicyConfig
         {
@@ -325,6 +336,19 @@ namespace Sesle
                         finally { Marshal.ReleaseComObject(vol); }
                     }
 
+                    object meterObj;
+                    if (defDev.Activate(ref IID_IAudioMeterInformation, CLSCTX_ALL, IntPtr.Zero, out meterObj) == 0 && meterObj != null)
+                    {
+                        IAudioMeterInformation meter = (IAudioMeterInformation)meterObj;
+                        try
+                        {
+                            float peak;
+                            if (meter.GetPeakValue(out peak) == 0)
+                                snap.MasterPeak = Math.Max(0f, Math.Min(1f, peak));
+                        }
+                        finally { Marshal.ReleaseComObject(meter); }
+                    }
+
                     object mgrObj;
                     if (defDev.Activate(ref IID_IAudioSessionManager2, CLSCTX_ALL, IntPtr.Zero, out mgrObj) == 0 && mgrObj != null)
                     {
@@ -370,13 +394,22 @@ namespace Sesle
                                                 bool sm = false;
                                                 simple.GetMasterVolume(out sv);
                                                 simple.GetMute(out sm);
+                                                float speak = 0f;
+                                                IAudioMeterInformation smeter = ctrl as IAudioMeterInformation;
+                                                if (smeter != null)
+                                                {
+                                                    float p;
+                                                    if (smeter.GetPeakValue(out p) == 0)
+                                                        speak = Math.Max(0f, Math.Min(1f, p));
+                                                }
                                                 snap.Sessions.Add(new AudioSessionItem
                                                 {
                                                     Id = sid,
                                                     Name = dispName,
                                                     ProcessId = pid,
                                                     Volume = Math.Max(0, Math.Min(100, (int)Math.Round(sv * 100f))),
-                                                    Muted = sm
+                                                    Muted = sm,
+                                                    Peak = speak
                                                 });
                                             }
                                         }
@@ -644,6 +677,98 @@ namespace Sesle
                 return true;
             }
             catch { return false; }
+        }
+
+        public static void GetMeterLevels(out float masterPeak, out Dictionary<string, float> sessionPeaks)
+        {
+            masterPeak = 0f;
+            sessionPeaks = new Dictionary<string, float>();
+            IMMDeviceEnumerator enumr = null;
+            IMMDevice defDev = null;
+            try
+            {
+                enumr = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                if (enumr.GetDefaultAudioEndpoint(eRender, eConsole, out defDev) == 0 && defDev != null)
+                {
+                    object meterObj;
+                    if (defDev.Activate(ref IID_IAudioMeterInformation, CLSCTX_ALL, IntPtr.Zero, out meterObj) == 0 && meterObj != null)
+                    {
+                        IAudioMeterInformation meter = (IAudioMeterInformation)meterObj;
+                        try
+                        {
+                            float peak;
+                            if (meter.GetPeakValue(out peak) == 0)
+                                masterPeak = Math.Max(0f, Math.Min(1f, peak));
+                        }
+                        finally { Marshal.ReleaseComObject(meter); }
+                    }
+
+                    object mgrObj;
+                    if (defDev.Activate(ref IID_IAudioSessionManager2, CLSCTX_ALL, IntPtr.Zero, out mgrObj) == 0 && mgrObj != null)
+                    {
+                        IAudioSessionManager2 mgr = (IAudioSessionManager2)mgrObj;
+                        IAudioSessionEnumerator sEnum = null;
+                        try
+                        {
+                            if (mgr.GetSessionEnumerator(out sEnum) == 0 && sEnum != null)
+                            {
+                                int count;
+                                sEnum.GetCount(out count);
+                                for (int i = 0; i < count; i++)
+                                {
+                                    IAudioSessionControl ctrl = null;
+                                    try
+                                    {
+                                        if (sEnum.GetSession(i, out ctrl) == 0 && ctrl != null)
+                                        {
+                                            IAudioSessionControl2 c2 = ctrl as IAudioSessionControl2;
+                                            uint pid = 0;
+                                            string sid = "";
+                                            if (c2 != null)
+                                            {
+                                                c2.GetProcessId(out pid);
+                                                c2.GetSessionIdentifier(out sid);
+                                            }
+                                            if (string.IsNullOrEmpty(sid)) sid = "pid:" + pid;
+
+                                            IAudioMeterInformation smeter = ctrl as IAudioMeterInformation;
+                                            if (smeter != null)
+                                            {
+                                                float p;
+                                                if (smeter.GetPeakValue(out p) == 0)
+                                                {
+                                                    float clamped = Math.Max(0f, Math.Min(1f, p));
+                                                    float prev;
+                                                    if (!sessionPeaks.TryGetValue(sid, out prev) || clamped > prev)
+                                                    {
+                                                        sessionPeaks[sid] = clamped;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    catch { }
+                                    finally
+                                    {
+                                        if (ctrl != null) Marshal.ReleaseComObject(ctrl);
+                                    }
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            if (sEnum != null) Marshal.ReleaseComObject(sEnum);
+                            Marshal.ReleaseComObject(mgr);
+                        }
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                if (defDev != null) Marshal.ReleaseComObject(defDev);
+                if (enumr != null) Marshal.ReleaseComObject(enumr);
+            }
         }
     }
 }

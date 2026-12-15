@@ -121,7 +121,7 @@ export const App: React.FC = () => {
             <div style={{ fontWeight: 700, fontSize: 13.5, color: "var(--text-strong)" }}>
               {t(lang, "appTitle")}
             </div>
-            <div style={{ fontSize: 11, color: "var(--text-muted)" }}>0.2.3</div>
+            <div style={{ fontSize: 11, color: "var(--text-muted)" }}>0.2.4</div>
           </div>
         </div>
 
@@ -229,7 +229,7 @@ export const App: React.FC = () => {
             <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text-strong)" }}>Sesle · Tarus</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                {isTr ? "Sürüm" : "Version"}: 0.2.3 · {audio.equalizerBackend}
+                {isTr ? "Sürüm" : "Version"}: 0.2.4 · {audio.equalizerBackend}
               </div>
               <div style={{ fontSize: 13, lineHeight: 1.55, color: "var(--text-primary)" }}>
                 {t(lang, "aboutDesc")}
