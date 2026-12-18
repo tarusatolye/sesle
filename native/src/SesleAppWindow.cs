@@ -2723,7 +2723,7 @@ namespace Sesle
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = new TextBlock
                 {
-                    Text = "0.2.4",
+                    Text = "0.2.5",
                     Foreground = new SolidColorBrush(_pal.LinkBlue),
                     FontFamily = TarusPalette.MonoFont,
                     FontSize = 10.5,

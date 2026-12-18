@@ -33,7 +33,7 @@ namespace Sesle
             if (args != null && args.Length >= 1 && args[0] == "--probe")
             {
                 AudioSnapshot snap = AudioEngine.GetSnapshot();
-                Console.WriteLine("Sesle 0.2.4 | Master={0}% (Muted={1}) | Backend={2} (EQ={3}) | Devices={4} | Sessions={5}",
+                Console.WriteLine("Sesle 0.2.5 | Master={0}% (Muted={1}) | Backend={2} (EQ={3}) | Devices={4} | Sessions={5}",
                     snap.MasterVolume, snap.MasterMuted, snap.EqualizerBackend, snap.EqualizerAvailable, snap.Devices.Count, snap.Sessions.Count);
                 foreach (AudioDeviceItem d in snap.Devices)
                 {
@@ -103,7 +103,7 @@ namespace Sesle
                 {
                     app.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(delegate
                     {
-                        flyout.ShowFlyout();
+                        flyout.ShowFlyout(true);
                     }));
                 }
 

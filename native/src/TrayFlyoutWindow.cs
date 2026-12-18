@@ -39,6 +39,7 @@ namespace Sesle
         private OsdPopupWindow _osdPopup;
         private readonly DispatcherTimer _liveSyncTimer;
         private readonly DispatcherTimer _meterTimer;
+        private DispatcherTimer _startupAutoHideTimer;
         private int _syncTickCounter;
 
         private Slider _masterSlider;
@@ -1401,6 +1402,15 @@ namespace Sesle
 
         public void ShowFlyout()
         {
+            ShowFlyout(false);
+        }
+
+        public void ShowFlyout(bool autoHideAfter10Seconds)
+        {
+            if (_startupAutoHideTimer != null)
+            {
+                _startupAutoHideTimer.Stop();
+            }
             _lastShownUtc = DateTime.UtcNow;
             AudioSnapshot latest = AudioEngine.GetSnapshot();
             string nextTopo = ComputeTopologyKey(latest);
@@ -1431,6 +1441,29 @@ namespace Sesle
             catch { }
             Activate();
             Focus();
+
+            if (autoHideAfter10Seconds)
+            {
+                if (_startupAutoHideTimer == null)
+                {
+                    _startupAutoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+                    _startupAutoHideTimer.Tick += delegate
+                    {
+                        if (!IsVisible)
+                        {
+                            _startupAutoHideTimer.Stop();
+                            return;
+                        }
+                        if (!IsMouseOver && Mouse.LeftButton != MouseButtonState.Pressed)
+                        {
+                            _startupAutoHideTimer.Stop();
+                            Hide();
+                        }
+                    };
+                }
+                _startupAutoHideTimer.Stop();
+                _startupAutoHideTimer.Start();
+            }
         }
 
         private void RefreshAudioAndRebuild()
