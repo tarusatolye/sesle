@@ -1,6 +1,6 @@
 [package]
 name = "sesle"
-version = "0.2.5"
+version = "0.2.6"
 description = "Sesle — Sistem ve uygulama ses mikseri, çıkış seçimi ve 10-bant ekolayzır"
 authors = ["tarusatolye <yazilim@tarus.tr>"]
 license = "MIT"

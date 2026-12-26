@@ -41,6 +41,7 @@ namespace Sesle
 
         private const uint CLSCTX_ALL = 23;
         private const int eRender = 0;
+        private const int eCapture = 1;
         private const int eConsole = 0;
         private const uint DEVICE_STATE_ACTIVE = 1;
         private const uint STGM_READ = 0;
@@ -256,6 +257,67 @@ namespace Sesle
             return "Audio Output";
         }
 
+        private static void AddDevices(IMMDeviceEnumerator enumr, int dataFlow, string defId, List<AudioDeviceItem> list)
+        {
+            IMMDeviceCollection col = null;
+            try
+            {
+                if (enumr.EnumAudioEndpoints(dataFlow, DEVICE_STATE_ACTIVE, out col) == 0 && col != null)
+                {
+                    uint dCount = 0;
+                    col.GetCount(out dCount);
+                    for (uint i = 0; i < dCount; i++)
+                    {
+                        IMMDevice dev = null;
+                        try
+                        {
+                            if (col.Item(i, out dev) == 0 && dev != null)
+                            {
+                                string id;
+                                dev.GetId(out id);
+                                string name = GetDeviceFriendlyName(dev);
+                                list.Add(new AudioDeviceItem
+                                {
+                                    Id = id ?? "",
+                                    Name = name,
+                                    IsDefault = string.Equals(id, defId, StringComparison.OrdinalIgnoreCase)
+                                });
+                            }
+                        }
+                        finally
+                        {
+                            if (dev != null) Marshal.ReleaseComObject(dev);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                if (col != null) Marshal.ReleaseComObject(col);
+            }
+        }
+
+        public static List<AudioDeviceItem> GetInputDevices()
+        {
+            List<AudioDeviceItem> list = new List<AudioDeviceItem>();
+            IMMDeviceEnumerator enumr = null;
+            IMMDevice defDev = null;
+            try
+            {
+                enumr = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
+                string defId = "";
+                if (enumr.GetDefaultAudioEndpoint(eCapture, eConsole, out defDev) == 0 && defDev != null) defDev.GetId(out defId);
+                AddDevices(enumr, eCapture, defId, list);
+            }
+            catch { }
+            finally
+            {
+                if (defDev != null) Marshal.ReleaseComObject(defDev);
+                if (enumr != null) Marshal.ReleaseComObject(enumr);
+            }
+            return list;
+        }
+
         private static string ResolveProcessName(uint pid)
         {
             if (pid == 0) return Strings.Get("SystemSounds");
@@ -311,7 +373,6 @@ namespace Sesle
 
             IMMDeviceEnumerator enumr = null;
             IMMDevice defDev = null;
-            IMMDeviceCollection col = null;
             try
             {
                 enumr = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
@@ -430,39 +491,11 @@ namespace Sesle
                     }
                 }
 
-                if (enumr.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, out col) == 0 && col != null)
-                {
-                    uint dCount = 0;
-                    col.GetCount(out dCount);
-                    for (uint i = 0; i < dCount; i++)
-                    {
-                        IMMDevice dev = null;
-                        try
-                        {
-                            if (col.Item(i, out dev) == 0 && dev != null)
-                            {
-                                string id;
-                                dev.GetId(out id);
-                                string name = GetDeviceFriendlyName(dev);
-                                snap.Devices.Add(new AudioDeviceItem
-                                {
-                                    Id = id ?? "",
-                                    Name = name,
-                                    IsDefault = string.Equals(id, defId, StringComparison.OrdinalIgnoreCase)
-                                });
-                            }
-                        }
-                        finally
-                        {
-                            if (dev != null) Marshal.ReleaseComObject(dev);
-                        }
-                    }
-                }
+                AddDevices(enumr, eRender, defId, snap.Devices);
             }
             catch { }
             finally
             {
-                if (col != null) Marshal.ReleaseComObject(col);
                 if (defDev != null) Marshal.ReleaseComObject(defDev);
                 if (enumr != null) Marshal.ReleaseComObject(enumr);
             }
@@ -472,6 +505,12 @@ namespace Sesle
 
         public static bool GetMasterVolumeState(out int volume, out bool muted)
         {
+            return GetEndpointVolume(false, out volume, out muted);
+        }
+
+        // input: false = default output device, true = default microphone. Returns false when there is no such device.
+        public static bool GetEndpointVolume(bool input, out int volume, out bool muted)
+        {
             volume = 100;
             muted = false;
             IMMDeviceEnumerator enumr = null;
@@ -479,7 +518,7 @@ namespace Sesle
             try
             {
                 enumr = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-                if (enumr.GetDefaultAudioEndpoint(eRender, eConsole, out defDev) == 0 && defDev != null)
+                if (enumr.GetDefaultAudioEndpoint(input ? eCapture : eRender, eConsole, out defDev) == 0 && defDev != null)
                 {
                     object volObj;
                     if (defDev.Activate(ref IID_IAudioEndpointVolume, CLSCTX_ALL, IntPtr.Zero, out volObj) == 0 && volObj != null)
@@ -488,8 +527,7 @@ namespace Sesle
                         try
                         {
                             float scalar;
-                            vol.GetMasterVolumeLevelScalar(out scalar);
-                            vol.GetMute(out muted);
+                            if (vol.GetMasterVolumeLevelScalar(out scalar) != 0 || vol.GetMute(out muted) != 0) return false;
                             volume = Math.Max(0, Math.Min(100, (int)Math.Round(scalar * 100.0f)));
                             return true;
                         }
@@ -506,14 +544,19 @@ namespace Sesle
             return false;
         }
 
-        public static void SetMasterVolume(int volume, bool muted)
+        public static bool SetMasterVolume(int volume, bool muted)
+        {
+            return SetEndpointVolume(false, volume, muted);
+        }
+
+        public static bool SetEndpointVolume(bool input, int volume, bool muted)
         {
             IMMDeviceEnumerator enumr = null;
             IMMDevice defDev = null;
             try
             {
                 enumr = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-                if (enumr.GetDefaultAudioEndpoint(eRender, eConsole, out defDev) == 0 && defDev != null)
+                if (enumr.GetDefaultAudioEndpoint(input ? eCapture : eRender, eConsole, out defDev) == 0 && defDev != null)
                 {
                     object volObj;
                     if (defDev.Activate(ref IID_IAudioEndpointVolume, CLSCTX_ALL, IntPtr.Zero, out volObj) == 0 && volObj != null)
@@ -522,8 +565,9 @@ namespace Sesle
                         try
                         {
                             float scalar = Math.Max(0f, Math.Min(1f, volume / 100f));
-                            vol.SetMasterVolumeLevelScalar(scalar, IntPtr.Zero);
-                            vol.SetMute(muted, IntPtr.Zero);
+                            int hrVolume = vol.SetMasterVolumeLevelScalar(scalar, IntPtr.Zero);
+                            int hrMute = vol.SetMute(muted, IntPtr.Zero);
+                            return hrVolume >= 0 && hrMute >= 0; // S_FALSE: already in that state
                         }
                         finally { Marshal.ReleaseComObject(vol); }
                     }
@@ -535,29 +579,31 @@ namespace Sesle
                 if (defDev != null) Marshal.ReleaseComObject(defDev);
                 if (enumr != null) Marshal.ReleaseComObject(enumr);
             }
+            return false;
         }
 
-        public static void SetDefaultDevice(string deviceId)
+        public static bool SetDefaultDevice(string deviceId)
         {
-            if (string.IsNullOrEmpty(deviceId)) return;
+            if (string.IsNullOrEmpty(deviceId)) return false;
             IPolicyConfig cfg = null;
             try
             {
                 cfg = (IPolicyConfig)new PolicyConfigCom();
-                cfg.SetDefaultEndpoint(deviceId, 0);
-                cfg.SetDefaultEndpoint(deviceId, 1);
-                cfg.SetDefaultEndpoint(deviceId, 2);
+                bool ok = true;
+                for (int role = 0; role <= 2; role++) ok &= cfg.SetDefaultEndpoint(deviceId, role) >= 0;
+                return ok;
             }
             catch { }
             finally
             {
                 if (cfg != null) Marshal.ReleaseComObject(cfg);
             }
+            return false;
         }
 
-        public static void SetSessionVolume(string sessionId, int volume, bool muted)
+        public static bool SetSessionVolume(string sessionId, int volume, bool muted)
         {
-            if (string.IsNullOrEmpty(sessionId)) return;
+            if (string.IsNullOrEmpty(sessionId)) return false;
             IMMDeviceEnumerator enumr = null;
             IMMDevice defDev = null;
             try
@@ -590,12 +636,10 @@ namespace Sesle
                                             if (string.Equals(sid, sessionId, StringComparison.OrdinalIgnoreCase))
                                             {
                                                 ISimpleAudioVolume simple = ctrl as ISimpleAudioVolume;
-                                                if (simple != null)
-                                                {
-                                                    simple.SetMasterVolume(scalar, IntPtr.Zero);
-                                                    simple.SetMute(muted, IntPtr.Zero);
-                                                }
-                                                break;
+                                                if (simple == null) return false;
+                                                int hrVolume = simple.SetMasterVolume(scalar, IntPtr.Zero);
+                                                int hrMute = simple.SetMute(muted, IntPtr.Zero);
+                                                return hrVolume >= 0 && hrMute >= 0;
                                             }
                                         }
                                     }
@@ -620,6 +664,7 @@ namespace Sesle
                 if (defDev != null) Marshal.ReleaseComObject(defDev);
                 if (enumr != null) Marshal.ReleaseComObject(enumr);
             }
+            return false;
         }
 
         public static bool ApplyEqBands(int[] bands)

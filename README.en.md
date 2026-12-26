@@ -32,6 +32,7 @@
 - **Global Hotkeys & OSD**: Keyboard shortcuts for volume, mute, EQ preset cycling, and output device switching with a compact desktop OSD.
 - **Portable Mode (`portable.flag`)**: When `portable.flag` exists next to `Sesle.exe`, settings are stored in a local `data` folder instead of `%APPDATA%`.
 - **Bilingual & Themed**: 9 Tarus themes (including Windows System), custom accent colors, and instant **Turkish / English** switching.
+- **Local connection**: while the app is open, other programs on the same computer can also read and change the volume: [details (Turkish)](docs/yerel-baglanti.md).
 
 ### ◢ Install
 

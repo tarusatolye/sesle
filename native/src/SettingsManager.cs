@@ -292,10 +292,6 @@ namespace Sesle
                             Save(loaded);
                         }
                         if (string.IsNullOrEmpty(loaded.ActivePresetId)) loaded.ActivePresetId = def.ActivePresetId;
-                        if (loaded.StartWithWindows)
-                        {
-                            SetStartupEnabled(true, loaded.StartInTray);
-                        }
                         return loaded;
                     }
                 }
@@ -336,11 +332,17 @@ namespace Sesle
                         try { exe = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName; } catch { }
                         if (string.IsNullOrEmpty(exe)) exe = System.Reflection.Assembly.GetExecutingAssembly().Location;
                         string arg = startMinimized ? " --minimized" : "";
+                        if (StartupTask.Enable(exe, arg.Trim()))
+                        {
+                            key.DeleteValue(RunValueName, false);
+                            return;
+                        }
                         key.SetValue(RunValueName, "\"" + exe + "\"" + arg);
                         EnsureStartupApproved(RunValueName);
                     }
                     else
                     {
+                        StartupTask.Disable();
                         key.DeleteValue(RunValueName, false);
                     }
                 }

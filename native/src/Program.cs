@@ -33,7 +33,7 @@ namespace Sesle
             if (args != null && args.Length >= 1 && args[0] == "--probe")
             {
                 AudioSnapshot snap = AudioEngine.GetSnapshot();
-                Console.WriteLine("Sesle 0.2.5 | Master={0}% (Muted={1}) | Backend={2} (EQ={3}) | Devices={4} | Sessions={5}",
+                Console.WriteLine("Sesle 0.2.6 | Master={0}% (Muted={1}) | Backend={2} (EQ={3}) | Devices={4} | Sessions={5}",
                     snap.MasterVolume, snap.MasterMuted, snap.EqualizerBackend, snap.EqualizerAvailable, snap.Devices.Count, snap.Sessions.Count);
                 foreach (AudioDeviceItem d in snap.Devices)
                 {
@@ -70,35 +70,27 @@ namespace Sesle
                 try { NativeMethods.SetProcessDPIAware(); } catch { }
             }
 
+            bool startMinimized = args != null && Array.Exists(args, a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
             uint showMsg = NativeMethods.RegisterWindowMessage(ShowInstanceMessageName);
             bool createdNew;
             using (Mutex mutex = new Mutex(true, SingleInstanceMutexName, out createdNew))
             {
                 if (!createdNew)
                 {
+                    if (startMinimized) return;
                     NativeMethods.PostMessage((IntPtr)NativeMethods.HWND_BROADCAST, showMsg, IntPtr.Zero, IntPtr.Zero);
                     return;
                 }
 
-                bool startMinimized = false;
-                if (args != null)
-                {
-                    foreach (string a in args)
-                    {
-                        if (string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase))
-                        {
-                            startMinimized = true;
-                        }
-                    }
-                }
-
                 AppSettings settings = SettingsManager.Load();
+                if (settings.StartWithWindows) ThreadPool.QueueUserWorkItem(delegate { SettingsManager.SetStartupEnabled(true, settings.StartInTray); });
                 Strings.Current = settings.Language == "en" ? AppLanguage.English : AppLanguage.Turkish;
 
                 Application app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
                 TrayFlyoutWindow flyout = new TrayFlyoutWindow(settings, showMsg, startMinimized);
+                LocalPipe.Start(raw => LocalCommands.Answer(raw, delegate { flyout.Dispatcher.BeginInvoke(new Action(flyout.ShowFlyout)); }));
                 if (!startMinimized)
                 {
                     app.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(delegate

@@ -32,6 +32,7 @@
 - **Global Kısayollar & OSD Bildirimi**: Ses artırma/azaltma, sessize alma, EQ modu döndürme ve çıkış cihazı değiştirme kısayolları ile kompakt masaüstü OSD bildirimi.
 - **Taşınabilir (`portable.flag`) Modu**: `Sesle.exe` yanında `portable.flag` varsa tüm ayarlar `.exe` yanındaki `data` klasöründe saklanır.
 - **Çift Dil ve Tema**: 9 Tarus teması (Sistem dahil), özel vurgu rengi ve anında **Türkçe / English** dil desteği.
+- **Yerel Bağlantı**: Uygulama açıkken aynı bilgisayardaki programlar da sesi okuyup değiştirebilir: [yerel bağlantı](docs/yerel-baglanti.md).
 
 ### ◢ Kurulum
 

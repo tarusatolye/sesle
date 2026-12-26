@@ -21,6 +21,7 @@ $Sources = @(
     (Join-Path $SrcDir "IconFactory.cs"),
     (Join-Path $SrcDir "Localization.cs"),
     (Join-Path $SrcDir "SettingsManager.cs"),
+    (Join-Path $SrcDir "StartupTask.cs"),
     (Join-Path $SrcDir "AudioEngine.cs"),
     (Join-Path $SrcDir "TarusPalette.cs"),
     (Join-Path $SrcDir "TarusTrayMenuRenderer.cs"),
@@ -29,6 +30,8 @@ $Sources = @(
     (Join-Path $SrcDir "OsdPopupWindow.cs"),
     (Join-Path $SrcDir "SesleAppWindow.cs"),
     (Join-Path $SrcDir "TrayFlyoutWindow.cs"),
+    (Join-Path $SrcDir "LocalCommands.cs"),
+    (Join-Path $SrcDir "LocalPipe.cs"),
     (Join-Path $SrcDir "Program.cs")
 )
 
